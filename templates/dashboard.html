@@ -1,0 +1,1385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Regent board</title>
+<link rel="icon" id="favicon" href="data:,">
+<script>try { var t = localStorage.getItem("regent-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}</script>
+<!--
+  Regent board: kanban of the SDD cycle. Static page, no server and no dependencies: it re-reads
+  data.js (written next to it by scripts/dashboard.sh) every POLL_MS and re-renders on change.
+  The columns follow the "Where am I?" table of /regent:status (Step 3.7) — keep them in sync.
+-->
+<style>
+/* The regent's register — design system in docs/dashboard-design.md (tokens, scale, components).
+   Ledger paper, iron-gall ink, ruled-line blue for what moves (progress, live runs, links, focus) and one seal
+   violet for what waits on you; stamp green / ochre / red pencil only for state. Borders only, no shadows.
+   Type: a book serif for titles (the register), the system sans for the work, monospace for commands, hashes, IDs. */
+:root {
+  --paper: #f5f4ef; --leaf: #ffffff; --well: #ecebe5;
+  --rule: rgba(29, 27, 50, .12); --rule-soft: rgba(29, 27, 50, .07); --rule-strong: rgba(29, 27, 50, .24);
+  --ink: #1d1b2c; --ink-2: #464458; --ink-3: #636176; --ink-4: #8b899a;
+  --seal: #5b3aa6; --seal-wash: #f0ecf9; --seal-rule: rgba(91, 58, 166, .34);
+  --ruled: #2c5aa8; --ruled-wash: #e8eef9; --ruled-rule: rgba(44, 90, 168, .34);
+  --stamp: #22764a; --stamp-wash: #e3f1e8; --ochre: #935f08; --ochre-wash: #f7eddb; --redpencil: #b3261e; --redpencil-wash: #f9e5e2;
+  --scrim: rgba(29, 27, 44, .30);
+  --serif: "Iowan Old Style", "Charter", "Sitka Text", Cambria, ui-serif, Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+  --t-cap: 11px; --t-meta: 12px; --t-body: 13px; --t-lead: 15px; --t-h: 17px; --t-title: 22px; --t-figure: 26px;
+  --r-tag: 3px; --r-ctl: 6px; --r-leaf: 8px; --r-sheet: 12px;
+  --gutter-l: max(16px, env(safe-area-inset-left, 0px)); --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  --k1: #2f66c0; --k2: #d4602f; --k3: #1f9a6c; --k4: #c58f06;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #13121a; --leaf: #1b1a24; --well: #24222f;
+    --rule: rgba(236, 234, 255, .10); --rule-soft: rgba(236, 234, 255, .06); --rule-strong: rgba(236, 234, 255, .20);
+    --ink: #ecebf3; --ink-2: #c0bece; --ink-3: #9a98ad; --ink-4: #737186;
+    --seal: #b9a3f3; --seal-wash: #2a2341; --seal-rule: rgba(185, 163, 243, .38);
+    --ruled: #8db0f1; --ruled-wash: #1b2641; --ruled-rule: rgba(141, 176, 241, .38);
+    --stamp: #6fc793; --stamp-wash: #15291e; --ochre: #e2a94f; --ochre-wash: #2d2415; --redpencil: #f17f74; --redpencil-wash: #351a1a;
+    --scrim: rgba(0, 0, 0, .55);
+    --k1: #4a83e0; --k2: #dc6a3a; --k3: #23a676; --k4: #c99212;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #13121a; --leaf: #1b1a24; --well: #24222f;
+  --rule: rgba(236, 234, 255, .10); --rule-soft: rgba(236, 234, 255, .06); --rule-strong: rgba(236, 234, 255, .20);
+  --ink: #ecebf3; --ink-2: #c0bece; --ink-3: #9a98ad; --ink-4: #737186;
+  --seal: #b9a3f3; --seal-wash: #2a2341; --seal-rule: rgba(185, 163, 243, .38);
+  --ruled: #8db0f1; --ruled-wash: #1b2641; --ruled-rule: rgba(141, 176, 241, .38);
+  --stamp: #6fc793; --stamp-wash: #15291e; --ochre: #e2a94f; --ochre-wash: #2d2415; --redpencil: #f17f74; --redpencil-wash: #351a1a;
+  --scrim: rgba(0, 0, 0, .55);
+  --k1: #4a83e0; --k2: #dc6a3a; --k3: #23a676; --k4: #c99212;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: var(--t-body)/1.5 var(--sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+code, .mono { font-family: var(--mono); font-size: .92em; }
+h1, h2, h3, h4 { text-wrap: balance; }
+p, li { text-wrap: pretty; }
+:focus-visible { outline: 2px solid var(--ruled); outline-offset: 2px; }
+/* the one control style: small bordered buttons on the leaf (Copy, Close, filters, theme) */
+.copy, button.x, .theme { border: 1px solid var(--rule); background: var(--leaf); border-radius: var(--r-ctl); color: var(--ink-2); white-space: nowrap; position: relative;
+  transition: border-color .12s, color .12s, transform .1s; }
+.copy:hover, button.x:hover, .theme:hover { color: var(--ink); border-color: var(--rule-strong); }
+.copy:active, button.x:active, .theme:active { transform: scale(.97); }
+.copy { font-size: var(--t-cap); padding: 3px 8px; }
+.copy::after, button.x::after { content: ""; position: absolute; inset: -6px -4px; }
+
+/* masthead: who and where, the sentence that answers "what waits on me", the four views on the rule */
+.masthead { background: var(--leaf); border-bottom: 1px solid var(--rule); padding: 14px var(--gutter-r) 0 var(--gutter-l);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "ident tools" "lede lede" "views views"; gap: 10px 20px; }
+.brand { grid-area: ident; display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.brand h1 { margin: 0; display: flex; align-items: center; gap: 8px; font: 600 var(--t-cap)/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+.brand h1 svg { width: 22px; height: 22px; flex: none; display: block; }
+.brand .sep { color: var(--ink-4); }
+.brand .proj { font: 600 var(--t-lead)/1.2 var(--sans); color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
+.brand .branch { font: var(--t-cap)/1.6 var(--mono); color: var(--ink-3); background: var(--well); padding: 0 7px; border-radius: var(--r-tag); overflow-wrap: anywhere; }
+.tools { grid-area: tools; display: flex; align-items: center; gap: 8px; }
+.search { position: relative; display: block; }
+.search svg { position: absolute; left: 9px; top: 50%; width: 14px; height: 14px; margin-top: -7px; color: var(--ink-4); pointer-events: none; }
+.tools input { width: 260px; max-width: 46vw; height: 32px; padding: 0 10px 0 29px; border: 1px solid var(--rule); border-radius: var(--r-ctl); background: var(--well); font-size: var(--t-body); }
+.tools input:focus { background: var(--leaf); border-color: var(--ruled-rule); }
+.tools input::placeholder { color: var(--ink-4); }
+.theme { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; font-size: var(--t-meta); }
+.theme svg { width: 14px; height: 14px; flex: none; }
+.lede { grid-area: lede; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; padding-top: 6px; }
+.summary { margin: 0; font: 400 var(--t-title)/1.3 var(--serif); color: var(--ink-2); letter-spacing: -.005em; flex: 1 1 520px; }
+.summary b { color: var(--ink); font-weight: 600; font-variant-numeric: lining-nums tabular-nums; }
+.summary .wait { color: var(--seal); }
+.summary code { font-size: .72em; background: var(--well); padding: 1px 5px; border-radius: var(--r-tag); }
+.stamp { margin-left: auto; color: var(--ink-3); font: var(--t-cap)/1.4 var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stamp .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--stamp); margin-right: 7px; vertical-align: 1px; }
+.stamp.stale .dot { background: var(--ink-4); }
+.views { grid-area: views; display: flex; gap: 24px; overflow-x: auto; scrollbar-width: none; margin-top: 2px; }
+.view { border: 0; background: none; padding: 9px 0 10px; border-bottom: 2px solid transparent; color: var(--ink-3); font-size: var(--t-body); font-weight: 500; white-space: nowrap; transition: color .12s; }
+.view:hover { color: var(--ink); }
+.view.on { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.view .n { font: var(--t-cap)/1 var(--mono); color: var(--ink-4); margin-left: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .masthead { grid-template-columns: minmax(0, 1fr); grid-template-areas: "ident" "tools" "lede" "views"; }
+  .tools input { width: 100%; max-width: none; } .search { flex: 1; }
+  .summary { font-size: 19px; flex-basis: 100%; } .stamp { margin-left: 0; }
+}
+
+main { padding: 24px var(--gutter-r) 56px var(--gutter-l); display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
+
+/* links to the editor, tickets and commits: ruled blue */
+.edit { margin: 0 0 12px; font-size: var(--t-meta); }
+.edit a, a.tk, a.h, a.cm, .md a { color: var(--ruled); text-decoration-color: var(--ruled-rule); text-underline-offset: 2px; }
+.edit a:hover, a.tk:hover, a.h:hover, a.cm:hover, .md a:hover { text-decoration-color: currentColor; }
+
+/* the desk: the docket (what waits on you, the main specs) beside the register of stages */
+.desk { display: grid; grid-template-columns: minmax(280px, 330px) minmax(0, 1fr); gap: 32px; align-items: start; }
+.desk.solo { grid-template-columns: minmax(0, 1fr); }
+.desk > * { min-width: 0; }
+.rail { display: grid; gap: 28px; align-content: start; }
+.register { display: grid; gap: 16px; align-content: start; }
+@media (max-width: 1100px) { .desk { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
+
+/* your move: the docket — every row carries the seal of its kind */
+.move h2, .specs h2, .ghosts h2 { margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; font: 600 var(--t-h)/1.25 var(--serif); }
+.move h2 span { font: 600 var(--t-cap)/18px var(--sans); min-width: 20px; padding: 0 6px; border-radius: 9px; background: var(--seal); color: var(--leaf); text-align: center; font-variant-numeric: tabular-nums; align-self: center; }
+.move ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.move li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who who" "why why" "cmd copy"; gap: 3px 8px; align-items: center; padding: 10px 0 11px 16px; border-bottom: 1px solid var(--rule-soft); }
+.move li::before { content: ""; position: absolute; left: 1px; top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--seal); }
+.move li.bad::before { background: var(--redpencil); } .move li.warn::before { background: var(--ochre); }
+.move .who { grid-area: who; font-weight: 600; font-size: var(--t-body); overflow-wrap: anywhere; background: none; border: 0; padding: 0; text-align: left; color: var(--ink); justify-self: start; }
+.move .who:hover { color: var(--seal); }
+.move .why { grid-area: why; color: var(--ink-3); font-size: var(--t-meta); }
+.move .why b { font-weight: 600; }
+.move .why.bad b { color: var(--redpencil); } .move .why.warn b { color: var(--ochre); } .move .why.you b { color: var(--seal); }
+.move .cmd { grid-area: cmd; margin-top: 4px; } .move .copy { grid-area: copy; margin-top: 4px; }
+.cmd { font-family: var(--mono); font-size: var(--t-cap); line-height: 1.5; color: var(--ink-2); background: var(--well); border-radius: var(--r-ctl); padding: 3px 8px; overflow-wrap: anywhere; min-width: 0; }
+@media (min-width: 641px) and (max-width: 1100px) {
+  .move li { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, 1.6fr) auto; grid-template-areas: "who why cmd copy"; gap: 4px 16px; padding: 9px 0 9px 16px; align-items: start; }
+  .move li::before { top: 16px; } .move .why { padding-top: 1px; } .move .cmd, .move .copy { margin-top: 0; }
+}
+
+/* the main specs, under the docket: an index of the register */
+.specs h2 span { font: 400 var(--t-cap)/1 var(--mono); color: var(--ink-4); }
+.specs ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.specs li button { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 12px; background: none; border: 0; border-bottom: 1px solid var(--rule-soft); padding: 8px 2px; font-size: var(--t-body); color: var(--ink); text-align: left; }
+.specs li button:hover b { color: var(--ruled); }
+.specs li b { font-weight: 600; overflow-wrap: anywhere; }
+.specs li span { color: var(--ink-3); font-size: var(--t-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* the register: one band per stage, strung on the cycle rail; an empty stage is one line */
+.board { display: grid; }
+.lane { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 14px; padding-bottom: 22px; min-width: 0; }
+.lane::before { content: ""; position: absolute; left: 12px; top: 28px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--rule); }
+.lane:last-child { padding-bottom: 4px; }
+.lane:last-child::before { display: none; }
+.lane-h { grid-column: 1 / -1; display: grid; grid-template-columns: 26px auto auto minmax(0, 1fr); align-items: center; column-gap: 14px; min-height: 28px; margin-bottom: 10px; }
+.lane-h .step { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 var(--t-cap)/1 var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-4); background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--rule-strong); }
+.lane.has .lane-h .step { background: var(--ink); color: var(--paper); box-shadow: none; }
+.lane.waits .lane-h .step { background: var(--seal); color: var(--leaf); }
+.lane-h h2 { margin: 0; display: flex; align-items: center; gap: 10px; font: 600 var(--t-h)/1.2 var(--serif); }
+.lane:not(.has) .lane-h h2 { color: var(--ink-3); font-weight: 400; }
+.lane-h .n { font: 500 var(--t-meta)/1 var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; margin-left: -6px; }
+.lane-h p { margin: 0; min-width: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; color: var(--ink-3); font-size: var(--t-meta); font-style: italic; font-family: var(--serif); }
+.lane-h .busy { display: inline-flex; align-items: center; gap: 6px; font: 600 var(--t-cap)/1 var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--ruled); }
+.lane-h .busy::before, .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ruled); flex: none; animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.lsort { border: 0; background: none; padding: 2px 0; color: var(--ink-3); font: var(--t-meta)/1.4 var(--sans); font-style: normal; white-space: nowrap; text-decoration: underline dotted var(--rule-strong); text-underline-offset: 3px; }
+.lsort:hover, .lsort[aria-pressed="true"] { color: var(--ink); text-decoration-color: currentColor; }
+.lsort[aria-pressed="true"] { font-weight: 600; }
+.cards { grid-column: 2; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr)); gap: 10px; align-items: start; }
+.empty { grid-column: 2; color: var(--ink-4); font-size: var(--t-meta); margin-top: -6px; }
+@media (max-width: 640px) {
+  .lane { grid-template-columns: 0 minmax(0, 1fr); column-gap: 0; }
+  .lane::before { display: none; }
+  .lane-h { grid-template-columns: 26px auto auto minmax(0, 1fr); }
+  .lane-h p { grid-column: 2 / -1; }
+}
+
+/* a card: one change; the seal ribbon marks the ones waiting on you */
+.card { position: relative; display: grid; gap: 7px; align-content: start; min-width: 0; background: var(--leaf); border: 1px solid var(--rule); border-radius: var(--r-leaf); padding: 11px 12px 11px; cursor: pointer; transition: border-color .12s; }
+.card:hover { border-color: var(--rule-strong); }
+.card.waits { border-color: var(--seal-rule); }
+.card.waits::after { content: ""; position: absolute; top: -1px; right: 14px; width: 9px; height: 14px; background: var(--seal); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); }
+.card.wk-bad { border-color: color-mix(in srgb, var(--redpencil) 34%, transparent); } .card.wk-bad::after { background: var(--redpencil); }
+.card.wk-warn { border-color: color-mix(in srgb, var(--ochre) 30%, transparent); } .card.wk-warn::after { background: var(--ochre); }
+.card.sel { border-color: var(--ruled); box-shadow: inset 0 0 0 1px var(--ruled); }
+.status { display: flex; align-items: center; gap: 7px; font-size: var(--t-meta); font-weight: 600; padding-right: 18px; }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 1.5px; background: currentColor; flex: none; transform: rotate(45deg); }
+.status.you { color: var(--seal); } .status.bad { color: var(--redpencil); } .status.warn { color: var(--ochre); } .status.ok { color: var(--stamp); } .status.muted { color: var(--ink-3); }
+.card .t { font-size: 14px; font-weight: 600; line-height: 1.3; letter-spacing: -.003em; overflow-wrap: anywhere; }
+.card .sub { color: var(--ink-2); font-size: var(--t-meta); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.prog { display: grid; gap: 4px; }
+.prog .track { height: 3px; border-radius: 2px; background: var(--well); overflow: hidden; }
+.prog .track i { display: block; height: 100%; background: var(--ruled); border-radius: 2px; }
+.prog.full .track i { background: var(--stamp); }
+.prog .lbl { display: flex; justify-content: space-between; gap: 8px; font-size: var(--t-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.prog .lbl span + span { font-family: var(--mono); font-size: var(--t-cap); }
+.vline { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: var(--t-meta); color: var(--ink-3); }
+/* the nine stages of verification as inspection marks */
+.stages { display: inline-flex; gap: 2px; flex: none; }
+.stages i { width: 5px; height: 12px; border-radius: 1px; background: var(--well); }
+.stages i.st-na { background: transparent !important; box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.st-ok { background: var(--stamp) !important; } .st-warn { background: var(--ochre) !important; } .st-bad { background: var(--redpencil) !important; } .st-na { background: var(--rule-strong) !important; }
+.meta { color: var(--ink-3); font-size: var(--t-meta); font-variant-numeric: tabular-nums; }
+.meta > span + span::before, .signals > span + span::before { content: "·"; margin: 0 6px; color: var(--ink-4); font-weight: 400; }
+.signals { font-size: var(--t-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; padding-top: 7px; border-top: 1px solid var(--rule-soft); }
+.signals .cost { color: var(--ink-2); }
+.signals .idle.stale { color: var(--ochre); }
+.signals .health { font-weight: 600; } .signals .health.bad { color: var(--redpencil); } .signals .health.warn { color: var(--ochre); } .signals .health.muted { color: var(--ink-3); font-weight: 400; }
+.signals .overlap { color: var(--ochre); overflow-wrap: anywhere; }
+.signals .budget { color: var(--ochre); font-weight: 600; }
+.live { display: flex; align-items: center; gap: 7px; font-size: var(--t-meta); font-weight: 600; color: var(--ruled); overflow-wrap: anywhere; }
+.next { display: flex; align-items: center; gap: 6px; }
+.next .cmd { flex: 1; }
+
+/* the autopilot strip (ai/autopilot.conf only): the night shift's entry above the desk — a node of its state on the
+   rail's vocabulary (ruled: working, a pulse while a tick runs; hollow: waiting; ochre: limits; red pencil: stopped;
+   hatched: shadow, like the hollow leaves of other branches), the two ledger meters, the last tick, the shadow plan */
+.ap { display: grid; grid-template-columns: 26px minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1.25fr); grid-template-areas: "node state meters last" ". plan plan plan";
+  gap: 14px 28px; align-items: start; background: var(--leaf); border: 1px solid var(--rule); border-radius: var(--r-leaf); padding: 14px 18px 15px 16px; min-width: 0; }
+.ap > * { min-width: 0; }
+.ap-node { grid-area: node; width: 26px; height: 26px; border-radius: 50%; margin-top: 1px; background: var(--ruled); position: relative; }
+.ap-node::after { content: ""; position: absolute; inset: 9px; border-radius: 50%; background: var(--leaf); }
+.ap.run .ap-node { animation: pulse 1.6s ease-in-out infinite; }
+.ap.wait .ap-node { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--rule-strong); }
+.ap.wait .ap-node::after { display: none; }
+.ap.limits .ap-node { background: var(--ochre); } .ap.stop .ap-node { background: var(--redpencil); }
+.ap.stop .ap-node::after { inset: 8px; border-radius: 1px; }
+.ap.shadow .ap-node { background: repeating-linear-gradient(-45deg, transparent 0 3px, var(--rule-strong) 3px 5px); box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.ap.shadow .ap-node::after { display: none; }
+.ap-state { grid-area: state; display: grid; gap: 3px; }
+.ap-state h2 { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; font: 600 var(--t-h)/1.25 var(--serif); }
+.ap-state h2 .lbl { font-weight: 400; color: var(--ink-2); }
+.ap.work h2 .lbl { color: var(--ruled); } .ap.limits h2 .lbl { color: var(--ochre); } .ap.stop h2 .lbl { color: var(--redpencil); }
+.ap-state p { margin: 0; color: var(--ink-3); font-size: var(--t-meta); overflow-wrap: anywhere; }
+.ap-state .conf { font-family: var(--mono); font-size: var(--t-cap); color: var(--ink-3); }
+.ap-meters { grid-area: meters; display: grid; gap: 8px; }
+.ap-m { display: grid; gap: 4px; }
+.ap-m .lbl { display: flex; justify-content: space-between; gap: 8px; font-size: var(--t-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ap-m .lbl b { color: var(--ink); font-weight: 600; font-family: var(--mono); font-size: var(--t-cap); }
+.ap-m .track { position: relative; height: 4px; border-radius: 2px; background: var(--well); overflow: hidden; }
+.ap-m .track s { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-4); }
+.ap-m.old .lbl b { color: var(--ink-4); } .ap-m.old .track i { opacity: .5; }
+.ap-spend { margin: 0; color: var(--ink-3); font-size: var(--t-cap); font-variant-numeric: tabular-nums; }
+.ap-spend.warn { color: var(--ochre); } .ap-spend.bad { color: var(--redpencil); }
+.ap-m .track i { display: block; height: 100%; min-width: 1px; border-radius: 2px; background: var(--ruled); }
+.ap-m.warn .track i { background: var(--ochre); } .ap-m.bad .track i { background: var(--redpencil); }
+.ap-m.warn .lbl b { color: var(--ochre); } .ap-m.bad .lbl b { color: var(--redpencil); }
+.ap-acct { margin: 0; color: var(--ink-3); font-size: var(--t-cap); font-variant-numeric: tabular-nums; }
+.ap-acct.old { color: var(--ink-4); font-style: italic; }
+.ap-last { grid-area: last; display: grid; gap: 4px; align-content: start; }
+.ap-last p { margin: 0; font-size: var(--t-meta); color: var(--ink-3); }
+.ap-last .tk { color: var(--ink); font-size: var(--t-body); font-weight: 600; overflow-wrap: anywhere; }
+.ap-last time { font-family: var(--mono); font-size: var(--t-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ap details { margin-top: 2px; }
+.ap summary { cursor: pointer; width: fit-content; color: var(--ink-3); font-size: var(--t-meta); text-decoration: underline dotted var(--rule-strong); text-underline-offset: 3px; }
+.ap summary:hover { color: var(--ink); }
+.ap-log { list-style: none; margin: 6px 0 0; padding: 6px 8px; background: var(--well); border-radius: var(--r-ctl); display: grid; gap: 2px; max-height: 260px; overflow-y: auto; }
+.ap-log li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; font: var(--t-cap)/1.5 var(--mono); color: var(--ink-2); }
+.ap-log li span { overflow-wrap: anywhere; }
+.ap-log time { color: var(--ink-4); }
+.ap-plan { grid-area: plan; border-top: 1px dashed var(--rule-strong); padding-top: 12px; display: grid; gap: 10px; }
+.ap-plan h3 { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font: 600 var(--t-lead)/1.3 var(--serif); }
+.ap-plan h3 span { font: italic var(--t-meta)/1.4 var(--serif); color: var(--ink-3); font-weight: 400; }
+.ap-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px 28px; }
+.ap-cols h4 { margin: 0 0 4px; font: italic 400 var(--t-meta)/1.4 var(--serif); color: var(--ink-3); }
+.ap-steps { margin: 0; padding: 0; list-style: none; counter-reset: ap; border-top: 1px solid var(--rule-soft); }
+.ap-steps li { display: grid; grid-template-columns: 22px auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--rule-soft); font-size: var(--t-meta); color: var(--ink-2); }
+.ap-steps li::before { counter-increment: ap; content: counter(ap); font: var(--t-cap)/1 var(--mono); color: var(--ink-4); text-align: right; font-variant-numeric: tabular-nums; }
+ul.ap-steps li { grid-template-columns: auto minmax(0, 1fr) auto; } ul.ap-steps li::before { content: none; }
+.ap-steps code { font-size: var(--t-cap); color: var(--ink); }
+.ap-steps .s { overflow-wrap: anywhere; } .ap-steps .e { color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; }
+.ap-steps .none { display: block; color: var(--ink-4); padding: 5px 0; } .ap-steps li.none::before { content: none; }
+/* a card autopilot works on: a ruled tag after its name */
+.apc { display: inline-block; margin-left: 6px; padding: 0 5px; vertical-align: 1px; border: 1px solid var(--ruled-rule); border-radius: var(--r-tag); background: var(--ruled-wash); color: var(--ruled); font: 500 var(--t-cap)/16px var(--mono); letter-spacing: 0; white-space: nowrap; }
+@media (max-width: 1100px) {
+  .ap { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "node state state" ". meters last" ". plan plan"; gap: 12px 24px; }
+}
+@media (max-width: 640px) {
+  .ap { grid-template-columns: 26px minmax(0, 1fr); grid-template-areas: "node state" "meters meters" "last last" "plan plan"; gap: 12px 12px; padding: 12px 14px 13px 12px; }
+}
+
+/* full-text search: the count above the register, the hits under each card */
+.found { margin: 0; color: var(--ink-3); font-size: var(--t-body); font-variant-numeric: tabular-nums; }
+.found .lsort { margin-left: 8px; color: var(--ruled); text-decoration-color: var(--ruled-rule); font-weight: 600; }
+.hits { list-style: none; margin: 0; padding: 7px 0 0; border-top: 1px dashed var(--rule); display: grid; gap: 3px; }
+.hit { display: block; width: 100%; border: 0; background: none; padding: 2px 0; text-align: left; font-size: var(--t-meta); line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; border-radius: var(--r-tag); }
+.hit:hover { color: var(--ink); background: var(--paper); }
+.hit .at { font-family: var(--mono); font-size: var(--t-cap); color: var(--ruled); margin-right: 5px; }
+.hit mark, .md .jump { background: var(--ruled-wash); color: var(--ink); box-shadow: 0 0 0 1px var(--ruled-rule); border-radius: 2px; }
+.hits .n { font-size: var(--t-cap); color: var(--ink-3); }
+
+/* changes of other branches: hollow leaves at the end of the rail */
+.ghosts { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 14px; }
+.ghosts::before { content: ""; position: absolute; left: 12px; top: -20px; height: 18px; width: 0; border-left: 2px dotted var(--rule-strong); }
+.ghosts h2 { grid-column: 1 / -1; display: grid; grid-template-columns: 26px auto minmax(0, 1fr); column-gap: 14px; align-items: center; margin-bottom: 10px; }
+.ghosts h2::before { content: ""; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--rule-strong); background: repeating-linear-gradient(-45deg, transparent 0 3px, var(--rule-soft) 3px 5px); }
+.ghosts h2 span { font: italic var(--t-meta)/1.4 var(--serif); color: var(--ink-3); font-weight: 400; }
+.glist { grid-column: 2; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.card.ghost { cursor: default; border-style: dashed; border-color: var(--rule-strong); background: transparent; }
+.card.ghost:hover { border-color: var(--rule-strong); }
+.card.ghost .br { font-family: var(--mono); font-size: var(--t-cap); color: var(--ink-3); overflow-wrap: anywhere; }
+.card.ghost .meta { font-size: var(--t-meta); }
+@media (max-width: 640px) { .ghosts { grid-template-columns: 0 minmax(0, 1fr); column-gap: 0; } .ghosts::before { display: none; } }
+
+/* filters (archive types, specs domains, timeline kinds) */
+.arch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; color: var(--ink-3); font-size: var(--t-meta); }
+.types { display: flex; gap: 6px; flex-wrap: wrap; }
+.types button { border: 1px solid var(--rule); background: var(--leaf); border-radius: var(--r-ctl); padding: 4px 10px; font-size: var(--t-meta); color: var(--ink-2); transition: border-color .12s; }
+.types button:hover { border-color: var(--rule-strong); }
+.types button .n { font: var(--t-cap)/1 var(--mono); color: var(--ink-4); margin-left: 7px; font-variant-numeric: tabular-nums; }
+.types button.on { background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 600; }
+.types button.on .n { color: var(--paper); opacity: .7; }
+
+/* specs tab */
+.spec { margin-top: 18px; }
+.spec-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 10px; color: var(--ink-3); font-size: var(--t-meta); }
+.spec-h h2 { margin: 0; font: 600 var(--t-title)/1.2 var(--serif); color: var(--ink); letter-spacing: -.005em; }
+.spec-h .err { color: var(--redpencil); }
+.spec h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; font: 600 var(--t-h)/1.3 var(--serif); margin: 28px 0 10px; }
+.spec h3 span { color: var(--ink-3); font: 400 var(--t-meta)/1.4 var(--sans); }
+.reqs { list-style: none; margin: 0; padding: 0; background: var(--leaf); border: 1px solid var(--rule); border-radius: var(--r-sheet); overflow: hidden; }
+.req { border-bottom: 1px solid var(--rule-soft); padding: 9px 14px; }
+.req:last-child { border-bottom: 0; }
+.req.open { background: var(--paper); }
+.req-h { display: flex; align-items: baseline; gap: 12px; width: 100%; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); font-size: var(--t-body); }
+button.req-h::before { content: ""; flex: none; width: 6px; height: 6px; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: translateY(-2px) rotate(-45deg); transition: transform .15s cubic-bezier(.23, 1, .32, 1); }
+.req.open button.req-h::before { transform: translateY(-3px) rotate(45deg); }
+.req-h .id { font-family: var(--mono); font-size: var(--t-meta); color: var(--ruled); flex: none; }
+.req-h b { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+.req.pending { box-shadow: inset 2px 0 0 var(--ruled-rule); }
+.req-h b.dim { font-weight: 400; font-style: italic; color: var(--ink-3); font-family: var(--serif); }
+.req-h .n { color: var(--ink-3); font-size: var(--t-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chgs { display: flex; flex-wrap: wrap; gap: 5px 6px; margin: 7px 0 1px 18px; }
+.chg { border: 1px solid var(--rule); background: var(--leaf); border-radius: var(--r-tag); padding: 1px 8px; font-size: var(--t-cap); line-height: 18px; color: var(--ink); transition: border-color .12s; }
+.chg.active { border-color: var(--ruled-rule); box-shadow: inset 2px 0 0 var(--ruled); }
+.chg span { color: var(--ink-3); margin-left: 6px; }
+.chg:hover { border-color: var(--rule-strong); }
+.req-b { margin: 10px 0 4px 18px; padding: 12px 14px; background: var(--leaf); border: 1px solid var(--rule-soft); border-radius: var(--r-leaf); font-size: var(--t-body); }
+.hist .lnk, .spec h3 .lnk { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline dotted var(--rule-strong); text-underline-offset: 3px; text-align: left; overflow-wrap: anywhere; }
+.hist .lnk:hover, .spec h3 .lnk:hover { color: var(--ruled); }
+.hist .finding { margin-top: 6px; display: flex; gap: 8px; align-items: baseline; }
+.hist .finding .pill { flex: none; }
+
+/* archive: a ledger by month */
+.arch-wrap { overflow-x: auto; background: var(--leaf); border: 1px solid var(--rule); border-radius: var(--r-sheet); }
+.arch { width: 100%; border-collapse: collapse; }
+.arch th { text-align: left; font-size: var(--t-cap); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: 10px 14px 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.arch td { padding: 9px 14px; border-bottom: 1px solid var(--rule-soft); vertical-align: top; font-size: var(--t-body); }
+.arch tr:last-child td { border-bottom: 0; }
+.arch tr.row { cursor: pointer; }
+.arch tr.row:hover td { background: var(--paper); }
+.arch tr.row.sel td { background: var(--ruled-wash); }
+.arch tr.month td { font: 600 var(--t-lead)/1.2 var(--serif); color: var(--ink); padding: 18px 14px 7px; border-bottom: 1px solid var(--rule); font-variant-numeric: lining-nums tabular-nums; }
+.arch .nm { font-weight: 600; overflow-wrap: anywhere; }
+.arch .stale { display: block; color: var(--ochre); font-size: var(--t-meta); font-weight: 600; }
+.arch .sm { display: block; color: var(--ink-3); font-size: var(--t-meta); max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arch .num, .arch .d { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.arch .d { color: var(--ink-3); font-family: var(--mono); font-size: var(--t-meta); }
+.arch .hits { margin-top: 6px; }
+.type { color: var(--ink-2); }
+@media (max-width: 820px) { .arch .hide-s { display: none; } .arch .sm { max-width: 60vw; } }
+/* a stamp: the verdict of a check, the level of a line */
+.pill { display: inline-block; font: 600 10.5px/18px var(--sans); letter-spacing: .05em; text-transform: uppercase; padding: 0 6px; border-radius: var(--r-tag); border: 1px solid; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pill.ok { color: var(--stamp); background: var(--stamp-wash); border-color: color-mix(in srgb, var(--stamp) 35%, transparent); }
+.pill.warn { color: var(--ochre); background: var(--ochre-wash); border-color: color-mix(in srgb, var(--ochre) 35%, transparent); }
+.pill.bad { color: var(--redpencil); background: var(--redpencil-wash); border-color: color-mix(in srgb, var(--redpencil) 35%, transparent); }
+.pill.muted { color: var(--ink-3); background: var(--well); border-color: var(--rule); }
+.more { width: 100%; padding: 9px; border: 1px dashed var(--rule-strong); border-radius: var(--r-leaf); background: transparent; color: var(--ink-2); font-size: var(--t-meta); transition: border-color .12s, color .12s; }
+.more:hover { color: var(--ink); border-color: var(--ink-3); }
+.loading { color: var(--ink-3); padding: 20px 0; font-style: italic; font-family: var(--serif); }
+.notice { max-width: 640px; margin: 48px auto; background: var(--leaf); border: 1px solid var(--rule); border-radius: var(--r-sheet); padding: 22px 26px; }
+.notice h2 { margin-top: 0; font: 600 var(--t-h)/1.3 var(--serif); }
+.notice pre { background: var(--well); padding: 10px 12px; border-radius: var(--r-ctl); overflow-x: auto; }
+
+/* the details panel: a sheet over the desk */
+.scrim { position: fixed; inset: 0; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.scrim.on { opacity: 1; pointer-events: auto; }
+#drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(var(--drawer-w, 780px), 100vw); background: var(--leaf); border-left: 1px solid var(--rule-strong); transform: translateX(100%); transition: transform .24s cubic-bezier(.23, 1, .32, 1); display: flex; flex-direction: column; padding-right: env(safe-area-inset-right, 0px); }
+#drawer.on { transform: none; }
+#drawer:not(.on) { pointer-events: none; }
+/* resize handle on the drawer's left edge: drag, arrow keys, double-click or Home for the default width */
+.grip { position: fixed; top: 0; bottom: 0; right: min(var(--drawer-w, 780px), 100vw); width: 12px; transform: translateX(50%); cursor: col-resize; touch-action: none; display: grid; place-items: center; }
+.grip::after { content: ""; width: 4px; height: 44px; border-radius: 2px; background: var(--rule-strong); opacity: 0; transition: opacity .12s; }
+.grip:hover::after, .grip:focus-visible::after, .resizing .grip::after { opacity: 1; }
+.grip:focus-visible { outline: none; }
+.grip:focus-visible::after { background: var(--ruled); }
+#drawer:not(.on) + .grip { display: none; }
+.resizing { cursor: col-resize; user-select: none; }
+.resizing #drawer { transition: none; }
+@media (max-width: 700px) { .grip { display: none; } }
+.dr-h { padding: 18px 24px 0; border-bottom: 1px solid var(--rule); display: grid; gap: 4px; }
+.dr-top { display: flex; align-items: flex-start; gap: 14px; }
+.dr-top > div { display: grid; gap: 6px; min-width: 0; }
+.dr-top h2 { margin: 0; font: 600 var(--t-title)/1.2 var(--serif); letter-spacing: -.005em; overflow-wrap: anywhere; }
+.dr-top .status { padding-right: 0; }
+.dr-top button.x { margin-left: auto; font-size: var(--t-meta); padding: 5px 12px; flex: none; }
+.dr-meta { color: var(--ink-3); font-size: var(--t-meta); margin: 4px 0 10px; }
+.dr-meta > span + span::before { content: "·"; margin: 0 7px; color: var(--ink-4); }
+.dr-meta .mono { display: block; margin-top: 3px; font-size: var(--t-cap); color: var(--ink-3); }
+.dr-meta .mono::before { display: none; }
+.tabs { display: flex; gap: 20px; overflow-x: auto; scrollbar-width: thin; }
+.tab { border: 0; background: transparent; padding: 8px 0 9px; border-bottom: 2px solid transparent; color: var(--ink-3); white-space: nowrap; font-size: var(--t-body); transition: color .12s; }
+.tab:hover { color: var(--ink); }
+.tab.on { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.tab[data-tab$=".md"] { font-family: var(--mono); font-size: var(--t-meta); }
+.dr-b { flex: 1; overflow-y: auto; padding: 22px 24px 56px; }
+.sec { margin-bottom: 30px; }
+.sec > h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font: 600 var(--t-lead)/1.3 var(--serif); margin: 0 0 10px; }
+.sec > h3 span { color: var(--ink-3); font: 400 var(--t-meta)/1.4 var(--sans); font-variant-numeric: tabular-nums; }
+.sec > p.why { margin: 0 0 10px; color: var(--ink-2); }
+.sec.act { position: relative; padding: 12px 14px 14px 16px; border: 1px solid var(--seal-rule); border-radius: var(--r-leaf); background: var(--seal-wash); }
+.sec.act > h3 { color: var(--seal); }
+.sec.act.bad { border-color: color-mix(in srgb, var(--redpencil) 35%, transparent); background: var(--redpencil-wash); } .sec.act.bad > h3 { color: var(--redpencil); }
+.sec.act.warn { border-color: color-mix(in srgb, var(--ochre) 35%, transparent); background: var(--ochre-wash); } .sec.act.warn > h3 { color: var(--ochre); }
+.sec.act .cmd { background: var(--leaf); }
+/* the SDD cycle on the rail: past steps inked, the current one ringed in ruled blue */
+.cycle { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.cycle li { counter-increment: step; position: relative; padding: 20px 6px 0 0; font-size: var(--t-meta); color: var(--ink-4);
+  background: linear-gradient(var(--rule), var(--rule)) 0 6px / 100% 2px no-repeat; }
+.cycle li::before { content: counter(step) " "; font-variant-numeric: tabular-nums; }
+.cycle li::after { content: ""; position: absolute; left: 0; top: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--leaf); box-shadow: inset 0 0 0 1.5px var(--rule-strong); }
+.cycle li.past { color: var(--ink-2); background-image: linear-gradient(var(--ink), var(--ink)); }
+.cycle li.past::after { background: var(--ink); box-shadow: none; }
+.cycle li.now { color: var(--ink); font-weight: 600; }
+.cycle li.now::after { background: var(--ruled); box-shadow: 0 0 0 3px var(--ruled-wash); }
+.cycle li:last-child { background-size: 0 0; }
+.ctime { list-style: none; margin: 0; padding: 0; }
+.ctime li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 5px 0; font-size: var(--t-body); }
+.ctime .bar { height: 4px; border-radius: 2px; background: var(--well); overflow: hidden; }
+.ctime .bar i { display: block; height: 100%; min-width: 2px; background: var(--ink-2); border-radius: 2px; }
+.ctime li.open .bar i { background: var(--ruled); }
+.ctime li.none .bar i { display: none; }
+.ctime .n { font-variant-numeric: tabular-nums; text-align: right; color: var(--ink); white-space: nowrap; }
+.ctime li.none .n { color: var(--ink-4); }
+.ctime .at { grid-column: 2 / -1; font: var(--t-cap)/1.4 var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tl { list-style: none; margin: 0; padding: 0; }
+.tl-f { margin: 0 0 14px; }
+.sec > .more { margin: 0 0 14px; }
+.tl li { position: relative; padding: 0 0 14px 26px; font-size: var(--t-body); }
+.tl li::before { content: ""; position: absolute; left: 3px; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--leaf); box-shadow: inset 0 0 0 2px var(--rule-strong); }
+.tl li::after { content: ""; position: absolute; left: 7px; top: 19px; bottom: 1px; width: 1px; background: var(--rule); }
+.tl li:last-child::after { display: none; }
+.tl li.k-ok::before { background: var(--stamp); box-shadow: none; }
+.tl li.k-bad::before { background: var(--redpencil); box-shadow: none; }
+.tl li.k-you::before { background: var(--seal); box-shadow: 0 0 0 3px var(--seal-wash); }
+.tl li.k-commit::before { box-shadow: inset 0 0 0 2px var(--ruled); }
+.tl .d { font: var(--t-cap)/1.4 var(--mono); color: var(--ink-3); margin-right: 10px; font-variant-numeric: tabular-nums; }
+.tl .w { font-weight: 600; }
+.tl .s { display: block; color: var(--ink-2); font-size: var(--t-meta); margin-top: 1px; }
+.tasks { list-style: none; margin: 0; padding: 0; }
+.checks { list-style: none; margin: 0; padding: 0; }
+.checks li { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule-soft); align-items: baseline; font-size: var(--t-body); }
+.checks .pill { flex: none; min-width: 66px; text-align: center; }
+.checks .ct { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.checks .at { display: block; border: 0; background: none; padding: 0; text-align: left; font-family: var(--mono); font-size: var(--t-cap); color: var(--ink-3); margin-bottom: 1px; }
+.checks button.at { color: var(--ruled); text-decoration: underline dotted var(--ruled-rule); text-underline-offset: 3px; }
+.checks button.at:hover { text-decoration-color: currentColor; }
+.fold > summary { cursor: pointer; color: var(--ink-3); font-size: var(--t-meta); padding: 8px 0; }
+.fold > summary:hover { color: var(--ink); }
+.tasks .g { font: 600 var(--t-cap)/1.4 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin: 16px 0 2px; }
+.task { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--rule-soft); align-items: baseline; font-size: var(--t-body); }
+.task .box { flex: none; width: 15px; height: 15px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--rule-strong); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; position: relative; top: 3px; color: var(--leaf); }
+.task.done .box { background: var(--stamp); box-shadow: none; }
+.task.done .tt { color: var(--ink-2); }
+.task .tt { flex: 1; min-width: 0; }
+.task .id { font-family: var(--mono); font-size: var(--t-cap); color: var(--ink-3); margin-right: 8px; }
+.task .tg { font: 600 10.5px/16px var(--sans); letter-spacing: .04em; padding: 0 5px; border-radius: var(--r-tag); background: var(--well); color: var(--ink-2); margin-right: 8px; display: inline-block; }
+.task .r { display: block; font-family: var(--mono); font-size: var(--t-cap); color: var(--ink-3); margin-top: 1px; }
+.task .h { font-family: var(--mono); font-size: var(--t-cap); color: var(--ink-3); flex: none; }
+a.cm { font-family: var(--mono); font-size: var(--t-cap); }
+.vgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 560px) { .vgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.vrun { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--rule); }
+.vrun:first-of-type { border-top: 0; padding-top: 4px; }
+.vrun:not(.last) .vst:not(.skip) { opacity: .72; }
+.vrun-h { display: flex; align-items: baseline; gap: 10px; min-width: 0; font-size: var(--t-body); }
+.vrun-h b { flex: none; font-weight: 600; font-family: var(--serif); }
+.vrun-h .vt { color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vrun-h .vr { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex: none; color: var(--ink-3); font: var(--t-cap)/1 var(--mono); font-variant-numeric: tabular-nums; }
+.vst { border: 1px solid var(--rule); border-radius: var(--r-ctl); padding: 7px 9px 8px 11px; font-size: var(--t-meta); position: relative; overflow: hidden; }
+.vst::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--rule-strong); }
+.vst b { display: block; font-weight: 600; }
+.vst span { color: var(--ink-3); font-size: var(--t-cap); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.vst.ok::before { background: var(--stamp); } .vst.warn::before { background: var(--ochre); } .vst.bad::before { background: var(--redpencil); } .vst.na::before { background: var(--rule); }
+.vst.skip { border-style: dashed; color: var(--ink-3); }
+.vst.skip::before { display: none; }
+.vst.skip b { font-weight: 500; }
+
+/* usage tab: figures first, then the tables */
+.usec { overflow-x: auto; }
+.usec h4 { font: 600 var(--t-body)/1.3 var(--serif); font-size: 14px; margin: 24px 0 8px; }
+.ugrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 0; border-top: 1px solid var(--rule); border-left: 1px solid var(--rule-soft); }
+.ut { padding: 9px 12px 10px; border-right: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule-soft); min-width: 0; }
+.ut b { display: block; font: 600 var(--t-h)/1.25 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.ut span { color: var(--ink-3); font-size: var(--t-cap); }
+.ut.lead { background: var(--paper); }
+.ut.lead b { font-size: var(--t-figure); line-height: 1.1; }
+.utab { width: 100%; border-collapse: collapse; font-size: var(--t-meta); }
+.utab th, .utab td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule-soft); white-space: nowrap; }
+.utab th { color: var(--ink-3); font-weight: 600; font-size: var(--t-cap); border-bottom-color: var(--rule); }
+.utab td.n, .utab th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.utab td.over { color: var(--ochre); font-weight: 600; }
+.usec .checks { margin-bottom: 8px; }
+.usec .bnote { margin: 0 0 8px; }
+.note { color: var(--ink-3); font-size: var(--t-meta); margin: 12px 0 0; max-width: 76ch; }
+
+/* rendered markdown: the artifact read as a document */
+.md { overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; max-width: 92ch; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 1.4em 0 .5em; line-height: 1.25; font-family: var(--serif); font-weight: 600; }
+.md h1 { font-size: var(--t-title); margin-top: 0; letter-spacing: -.005em; } .md h2 { font-size: var(--t-h); padding-bottom: 5px; border-bottom: 1px solid var(--rule); } .md h3 { font-size: var(--t-lead); } .md h4, .md h5, .md h6 { font-size: 14px; color: var(--ink-2); }
+.md p { margin: .5em 0 .9em; }
+.md pre { background: var(--well); padding: 10px 12px; border-radius: var(--r-ctl); overflow-x: auto; line-height: 1.5; }
+.md pre code { font-size: var(--t-meta); }
+.md :not(pre) > code { background: var(--well); padding: .05em .35em; border-radius: var(--r-tag); }
+.md blockquote { margin: .6em 0; padding: 2px 14px; border-left: 2px solid var(--rule-strong); color: var(--ink-2); font-family: var(--serif); font-style: italic; }
+.md table { border-collapse: collapse; margin: .6em 0 1.1em; display: block; overflow-x: auto; max-width: 100%; }
+.md th, .md td { border: 1px solid var(--rule); padding: 5px 10px; text-align: left; vertical-align: top; font-size: var(--t-meta); line-height: 1.5; }
+/* Cells wrap between words and at the break points inline() puts into long code, never inside a word: "anywhere"
+   let the browser squeeze a column to one letter per line ("Complianc e"). A short cell without spaces (a date,
+   a type, an ID) does not wrap at all. A table wider than the panel scrolls sideways. */
+.md th, .md td { overflow-wrap: normal; word-break: normal; }
+.md .nw { white-space: nowrap; }
+.md th { background: var(--paper); font-weight: 600; }
+.md ul, .md ol { margin: .4em 0 .9em; padding-left: 0; list-style: none; }
+.md li { position: relative; padding-left: calc(18px + var(--ind, 0) * 18px); margin: 3px 0; }
+.md ul > li::before { content: ""; position: absolute; left: calc(var(--ind, 0) * 18px + 5px); top: .72em; width: 4px; height: 4px; border-radius: 50%; background: var(--ink-4); }
+.md ol > li .num { position: absolute; left: calc(var(--ind, 0) * 18px); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.md li.chk::before { content: none !important; }
+.md li.chk .cb { position: absolute; left: calc(var(--ind, 0) * 18px); top: 5px; width: 13px; height: 13px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--rule-strong); font-size: 10px; line-height: 13px; text-align: center; color: var(--leaf); }
+.md li.chk.x .cb { background: var(--stamp); box-shadow: none; }
+.md hr { border: 0; border-top: 1px solid var(--rule); margin: 1.2em 0; }
+.ref { font-family: var(--mono); font-size: .88em; color: var(--ruled); }
+
+/* insights tab: sheets of the ledger; series in a fixed categorical order, neutral for abandoned / other */
+.icav { margin: 0; color: var(--ink-3); font-size: var(--t-body); max-width: 110ch; }
+.icav b { color: var(--ink); }
+.igrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; align-items: start; }
+.iblock { background: var(--leaf); border: 1px solid var(--rule); border-radius: var(--r-sheet); padding: 16px 20px 18px; min-width: 0; overflow-x: auto; }
+.iblock h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 12px; font: 600 var(--t-h)/1.25 var(--serif); }
+.iblock h2 span, .iblock h3 span { color: var(--ink-3); font: 400 var(--t-meta)/1.4 var(--sans); }
+.iblock h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font: 600 14px/1.3 var(--serif); margin: 18px 0 6px; }
+.iblock .ugrid { margin-bottom: 12px; }
+.ikpi { margin: 0 0 10px; color: var(--ink-3); font-size: var(--t-body); } .ikpi b { color: var(--ink); font: 600 var(--t-h)/1 var(--sans); font-variant-numeric: tabular-nums; }
+.iscroll { overflow-x: auto; }
+.ichart { display: block; max-width: none; }
+.ichart .axis { stroke: var(--rule-strong); stroke-width: 1; }
+.ichart text { font: 10.5px var(--sans); fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ichart .val { fill: var(--ink); font-weight: 600; }
+.k-feature { fill: var(--k1); background: var(--k1); } .k-bugfix { fill: var(--k2); background: var(--k2); } .k-refactor { fill: var(--k3); background: var(--k3); }
+.k-other { fill: var(--k4); background: var(--k4); } .k-abandoned { fill: var(--ink-4); background: var(--ink-4); }
+.c-propose { fill: var(--k1); background: var(--k1); } .c-apply { fill: var(--k2); background: var(--k2); } .c-verify { fill: var(--k3); background: var(--k3); }
+.c-archive { fill: var(--k4); background: var(--k4); } .c-other { fill: var(--ink-4); background: var(--ink-4); }
+.ileg { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--t-meta); color: var(--ink-2); }
+.ileg i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.itab td.bar, .itab th.bar { width: 34%; min-width: 90px; }
+.irange { display: block; width: 100%; height: 10px; }
+.irange .track { fill: var(--well); } .irange .p90 { fill: var(--ruled); opacity: .5; } .irange .med { fill: var(--ink); }
+.ibar svg { display: block; width: 100%; height: 12px; border-radius: 3px; overflow: hidden; margin: 4px 0 12px; }
+.iblock .muted { color: var(--ink-3); }
+.iblock .checks .at { font-family: var(--sans); font-size: var(--t-meta); color: var(--ink-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  #drawer, .scrim, .card, .copy, button.x, .theme, button.req-h::before { transition: none; }
+  .lane-h .busy::before, .live::before, .ap.run .ap-node { animation: none; }
+  .copy:active, button.x:active, .theme:active { transform: none; }
+}
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="brand"><h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7" style="fill: var(--ink)"/><path d="M9 23V9h7.5a4.5 4.5 0 0 1 0 9H9m7.5 0 5 5" fill="none" style="stroke: var(--paper)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Regent</h1><span class="sep" aria-hidden="true">/</span><span class="proj" id="proj"></span><span class="branch" id="branch" hidden></span></div>
+  <div class="tools">
+    <label class="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m10.5 10.5 3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input id="q" type="search" placeholder="Search changes and files" aria-label="Search changes and their files" autocomplete="off"></label>
+    <button class="theme" id="theme" type="button" aria-label="Color theme"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg><span id="theme-l">Auto</span></button>
+  </div>
+  <div class="lede"><p class="summary" id="summary"></p><span class="stamp" id="stamp"></span></div>
+  <nav class="views" aria-label="View"><button class="view on" data-view="board">Board</button><button class="view" data-view="archive">Archive<span class="n" id="acount"></span></button><button class="view" data-view="insights">Insights</button><button class="view" data-view="specs">Specs<span class="n" id="scount"></span></button></nav>
+</header>
+<main id="main"><div class="notice"><h2>Loading board…</h2></div></main>
+<div class="scrim" id="scrim"></div>
+<aside id="drawer" aria-hidden="true"></aside>
+<div class="grip" id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the details panel" tabindex="0" title="Drag to resize. Double-click for the default width."></div>
+
+<script src="dashboard-lib.js"></script>
+<script src="dashboard-insights.js"></script>
+<script src="dashboard-specs.js"></script>
+<script>
+"use strict";
+// The pure logic (parsing, stageOf, usage, markdown) lives in dashboard-lib.js, copied next to this page; the
+// Insights and Specs views in dashboard-insights.js and dashboard-specs.js.
+const POLL_MS = 2000;
+// a snapshot (dashboard.sh --export) carries data.js and the files of every change inlined, and is not polled
+const SNAP = window.regentSnapshot || null;
+const FILE_ORDER = ["proposal.md", "design.md", "tasks.md", "verification.md"];
+const ARCHIVE_PAGE = 100;
+const TL_LIMIT = 30;
+// the health lines of the panel shown before the fold
+const HEALTH_LIMIT = 10;
+// the lines of a full-text hit shown under a card
+const HIT_LIMIT = 3;
+
+const state = {
+  tlf: "", tlAll: false,
+  data: null, sig: "", asig: "", open: null, tab: "overview", q: "", view: "board", loaded: false,
+  models: [], usage: {}, details: {}, amodels: {}, active: {}, want: {}, loading: {}, archLimit: ARCHIVE_PAGE, atype: "",
+  lsort: {}, clock: "", icon: null, hits: {}, jump: null,
+  // the search over the files of the archived changes: on only after "Also search the archive" (per search term);
+  // ahits: the hits per archived change, as hits
+  archSearch: false, ahits: {},
+  // the Specs tab: the domain shown, the loaded specs/<domain>.js, the signature asked for, the open requirements
+  spec: "", specs: {}, swant: {}, sopen: {},
+  // the autopilot strip: its ticks.log lines unfolded (kept across the renders of a poll)
+  apLog: false,
+};
+// lanes sorted by idle time: remembered per browser when storage works
+try { state.lsort = JSON.parse(localStorage.getItem("regent-lane-sort") || "{}") || {}; } catch (e) { /* storage blocked: default order */ }
+const $ = (id) => document.getElementById(id);
+
+// ---------- usage ----------
+// size: of the change (tasks.md), for the subagent budget
+function usageSection(u, size) {
+  const t = u.total;
+  const tiles = [["≈ " + fusd(t.cost), "Cost, API-equivalent"], [fdur(t.active), "Active time"], [t.runs, "Runs"], [t.prompts, "Prompts"],
+    [t.calls, "API calls"], [fk(t.tin), "Input tokens"], [fk(t.tcw), "Cache write"], [fk(t.tcr), "Cache read"], [fk(t.tout), "Output tokens"]].concat(t.regent && t.regent !== "?" ? [[t.regent, "Regent version"]] : []);
+  const cmd = (c) => `<code>${esc(String(c).replace(/^\/regent:/, ""))}</code>`;
+  const tok = (x) => `<td class="n">${esc(x.tin)}</td><td class="n">${esc(x.tcw)}</td><td class="n">${esc(x.tcr)}</td><td class="n">${esc(x.tout)}</td><td class="n">${esc(x.cost)}</td>`;
+  const tokh = '<th class="n">Input</th><th class="n">Cache wr.</th><th class="n">Cache rd.</th><th class="n">Output</th><th class="n">Cost</th>';
+  let h = '<div class="usec"><div class="ugrid">' + tiles.map(([v, l], i) => `<div class="ut${i ? "" : " lead"}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("") + "</div>";
+  // subagent runs per command against the ceiling of context/sdd.md for the size (budgetInfo)
+  const bi = budgetInfo(u, size);
+  if (bi) {
+    h += `<h4>Subagent budget</h4><p class="note bnote">${esc(bi.text)}${bi.partial ? " — at least: some runs were measured before agent runs were counted" : ""}.</p>` +
+      (bi.warnings.length ? '<ul class="checks">' + bi.warnings.map(w => `<li><span class="pill warn">Over budget</span><span class="ct">${esc(w)}</span></li>`).join("") + "</ul>" : "") +
+      '<table class="utab"><thead><tr><th>Command</th><th class="n">Agent runs</th><th class="n">Ceiling</th><th>Agents</th></tr></thead><tbody>' +
+      bi.rows.map(r => `<tr><td>${cmd(r.cmd)}</td><td class="n${r.over ? " over" : ""}">${r.runs}</td><td class="n">${r.max === null ? "—" : r.max}</td><td>${esc(r.agents)}</td></tr>`).join("") +
+      (bi.cycle !== null ? `<tr><td>whole cycle</td><td class="n${bi.over ? " over" : ""}">${bi.total}</td><td class="n">${bi.cycle}</td><td></td></tr>` : "") + "</tbody></table>";
+  }
+  if (u.runs.length) {
+    const ver = u.runs.some(r => r.ver && r.ver !== "?");  // transcripts before Regent recorded its version: no column of "?"
+    h += `<h4>Runs</h4><table class="utab"><thead><tr><th>Started</th><th>Command</th>${ver ? "<th>Regent</th>" : ""}<th class="n">Active</th><th class="n">Prompts</th><th class="n">Calls</th>${tokh}</tr></thead><tbody>` +
+      u.runs.map(r => `<tr><td>${esc(String(r.start).slice(5))}</td><td>${cmd(r.cmd)}</td>${ver ? `<td>${esc(r.ver)}</td>` : ""}<td class="n">${esc(r.active)}</td><td class="n">${esc(r.prompts)}</td><td class="n">${esc(r.calls)}</td>${tok(r)}</tr>`).join("") + "</tbody></table>";
+  }
+  if (u.models.length) {
+    h += `<h4>By model, effort and agent, all runs</h4><table class="utab"><thead><tr><th>Command</th><th>Model</th><th>Effort</th><th>Agent</th><th class="n">Calls</th>${tokh}</tr></thead><tbody>` +
+      u.models.map(x => `<tr><td>${cmd(x.cmd)}</td><td>${esc(String(x.model).replace(/^claude-/, ""))}</td><td>${esc(x.effort)}</td><td>${esc(String(x.agent).replace(/^regent:/, ""))}</td><td class="n">${esc(x.calls)}</td>${tok(x)}</tr>`).join("") + "</tbody></table>";
+  }
+  h += `<p class="note">${u.live ? "Live, " : "From usage.md, "}measured from the Claude Code transcripts on this machine (times in your time zone); cost = tokens × API prices${u.asof ? " of " + esc(u.asof) : ""}, not a bill.${u.live ? " /regent:archive keeps it in usage.md." : ""}</p></div>`;
+  return h;
+}
+
+// ---------- rendering ----------
+function cmdRow(cmd) {
+  return `<div class="next"><code class="cmd">${esc(cmd)}</code><button class="copy" type="button" data-copy="${esc(cmd)}">Copy</button></div>`;
+}
+
+// now: the browser clock of this render — a live run and the idle days are measured against it, not the build;
+// found: the full-text hits in the files of the change (searchChange), or null
+function card(m, now, found) {
+  const pct = m.total ? Math.round(100 * m.done / m.total) : 0;
+  const status = m.flag ? `<div class="status ${m.flag[0]}">${esc(m.flag[1][0].toUpperCase() + m.flag[1].slice(1))}</div>` : "";
+  const prog = m.total ? `<div class="prog${m.done === m.total ? " full" : ""}"><div class="track"><i style="width:${pct}%"></i></div>` +
+    `<div class="lbl"><span>${m.done} of ${m.total} tasks</span><span>${esc(layerText(m))}</span></div></div>` : "";
+  const stg = m.stages.length ? `<div class="vline"><span>Verification${m.vruns > 1 ? ", run " + m.vruns : ""}</span>` +
+    `<span class="stages" role="img" aria-label="${esc(stageSummary(m.stages))}">${m.stages.map(s =>
+      `<i class="st-${s.k || "na"}" title="${esc(s.n + ". " + s.name + ": " + s.status + (s.run < m.vruns ? " (run " + s.run + ")" : ""))}"></i>`).join("")}</span></div>` : "";
+  const age = days(m.created, null);
+  // what the change is (type, size, ticket, its day) on one line; what to look at (checks, overlap, time, cost) on the next
+  const meta = [m.type && esc(m.type), m.size && esc("size " + m.size), m.ticket && ticketLink(m.ticket), age !== null && esc("day " + (age + 1))].filter(Boolean).map(x => `<span>${x}</span>`).join("");
+  const live = liveRun(m.usage, now);
+  // idle since the last commit, file edit or run of the change, whichever is newest (activity)
+  const act = activity(m);
+  const idle = live || !act ? null : idleInfo(act.date, now, idleThreshold(state.data.idle));
+  const idl = idle ? `<span class="idle${idle.warn ? " stale" : ""}" title="${esc(activityText(act) + (idle.warn ? "; the board warns from " + plural2(idleThreshold(state.data.idle), "day") + " (REGENT_BOARD_IDLE)" : ""))}">${esc(idle.text)}</span>` : "";
+  const cost = m.usage ? `<span class="cost" title="API-equivalent cost and active time, from the Claude Code transcripts">≈ ${esc(fusd(m.usage.total.cost))} in ${esc(fdur(m.usage.total.active))}</span>` : "";
+  // agent runs over the ceiling of context/sdd.md for the size (budgetChip), next to the cost
+  const bc = budgetChip(m);
+  const bud = bc ? `<span class="budget" title="${esc(bc.title)}">${esc(bc.text)}</span>` : "";
+  // one chip for sdd-check.sh change and preflight: the counts summed, each named in the tooltip
+  const hc = healthChip(m);
+  const hl = hc ? `<span class="health ${hc.kind}" title="${esc(hc.title)}">${esc(hc.text)}</span>` : "";
+  // the shared items once active/<dir>.js is loaded (a search, an opened panel); until then how many
+  const det = state.active[m.c.dir], ov = m.overlap && det && det.overlap ? overlapInfo(m.c.overlap, det.overlap) : m.overlap;
+  const ovl = ov ? `<span class="overlap" title="${esc("Shared with another active change — " + ov.title)}">${esc(ov.text)}</span>` : "";
+  return `<div class="card${waits(m) ? " waits wk-" + m.flag[0] : ""}${state.open === m.key ? " sel" : ""}" role="button" tabindex="0" data-key="${esc(m.key)}">` +
+    status + (live ? `<div class="live" title="${esc("Last call at " + fdate(m.usage.latest.end))}">${esc(live.text)}</div>` : "") +
+    `<div class="t">${esc(m.name)}${apChip(m.name)}</div>` + (m.summary ? `<div class="sub">${esc(m.summary)}</div>` : "") + prog + stg +
+    (meta ? `<div class="meta">${meta}</div>` : "") +
+    (hl || ovl || cost || idl || bud ? `<div class="signals">${[hl, ovl, idl, cost, bud].filter(Boolean).join("")}</div>` : "") +
+    (m.next && !waits(m) ? cmdRow(m.next) : "") + (found ? hitList(m, found) : "") + "</div>";
+}
+// The last activity of a change in words, for the idle tooltip and the panel: "Last activity 2026-11-10 (a file edit)".
+function activityText(a) {
+  return a ? `Last activity ${a.date} (a ${a.what})` : "";
+}
+function hitList(m, r) {
+  return '<ul class="hits">' + r.hits.map(h => `<li><button class="hit" type="button" data-key="${esc(m.key)}" data-hfile="${esc(h.file)}" data-hline="${h.line}" title="${esc("Open " + (h.file ? h.label : "the " + h.label.toLowerCase() + " lines"))}">` +
+    `<span class="at">${esc(h.label)}</span>${esc(h.pre)}<mark>${esc(h.hit)}</mark>${esc(h.post)}</button></li>`).join("") +
+    (r.n > r.hits.length ? `<li class="n">${r.n - r.hits.length} more ${r.n - r.hits.length === 1 ? "line" : "lines"} in the files</li>` : "") + "</ul>";
+}
+
+function render() {
+  const d = state.data;
+  $("proj").textContent = d.project || "";
+  const br = $("branch"); br.hidden = !d.branch; br.textContent = d.branch || "";
+  const active = state.models;
+  const arch = d.archive || [];
+  const you = active.filter(waits).length;
+  // a pinned tab shows what waits on you: the count in the title, a dot on the icon
+  document.title = boardTitle(d.project || "", you);
+  if (state.icon !== (you > 0)) { state.icon = you > 0; $("favicon").href = faviconHref(state.icon); }
+  state.clock = clockKey(Date.now());
+  const tDone = active.reduce((a, m) => a + m.done, 0), tAll = active.reduce((a, m) => a + m.total, 0);
+  const cost = active.reduce((a, m) => a + (m.usage ? m.usage.total.cost : 0), 0);
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  $("summary").innerHTML = !active.length ? "No active changes. Start one with <code>/regent:propose</code>." :
+    `<b>${plural(active.length, "active change", "active changes")}</b>` +
+    (you ? `, <b class="wait">${you} waiting for you</b>` : ", none waiting for you") +
+    (tAll ? `. <b>${tDone} of ${tAll}</b> tasks done` : "") +
+    (cost ? `, about <b>${fusd(cost)}</b> of Claude Code so far.` : ".");
+  $("acount").textContent = arch.length;
+  $("scount").textContent = specDomains(d.index || "", d.ssigs).length || "";
+  document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === state.view));
+  if (state.view === "board") wantFiles();
+  if (state.archSearch) wantArchive();
+  $("main").innerHTML = state.view === "archive" ? archiveView(arch) : state.view === "insights" ? insightsView(arch) : state.view === "specs" ? specsView() : boardView(active);
+  if (state.open) drawer();
+}
+
+function matches(q, ...fields) { return !q || fields.join(" ").toLowerCase().includes(q); }
+
+function boardView(active) {
+  const q = state.q.trim().toLowerCase();
+  // the summary fields from the first character; the files of the change from SEARCH_MIN on (searchTerm)
+  const term = searchTerm(q), found = {};
+  const vis = active.filter(m => { const r = contentHits(m, term); if (r && r.n) found[m.key] = r; return matches(q, m.name, m.type, m.ticket, m.summary) || !!found[m.key]; });
+  // the desk: the docket (what waits on you, the main specs) beside the register of stages
+  let html = "", rail = "";
+  if (term) {
+    const ready = active.filter(m => state.active[m.c.dir]).length, n = Object.values(found).reduce((a, r) => a + r.n, 0);
+    const hit = n ? `${plural2(n, "line")} in the files of ${plural2(Object.keys(found).length, "change")}` : "no line";
+    html += `<p class="found" role="status">${ready < active.length ? `Searching the files: ${ready} of ${active.length} changes loaded, ${hit} so far.`
+      : n ? `${hit} ${n === 1 ? "holds" : "hold"} “${esc(term)}”.` : `No line in the files holds “${esc(term)}”.`}${archButton()}</p>`;
+  }
+  const rank = { bad: 0, you: 1, warn: 2 };
+  const todo = vis.filter(waits).sort((a, b) => rank[a.flag[0]] - rank[b.flag[0]] || a.name.localeCompare(b.name));
+  if (todo.length) {
+    rail += `<section class="move" aria-label="Your move"><h2>Your move<span>${todo.length}</span></h2><ol>` + todo.map(m => {
+      const [k, what, how] = reason(m);
+      return `<li class="${k}"><button class="who" type="button" data-key="${esc(m.key)}">${esc(m.name)}</button>` +
+        `<span class="why ${k}"><b>${esc(what)}</b>${how ? ", " + esc(how) : ""}</span>` +
+        `<code class="cmd">${esc(m.next)}</code><button class="copy" type="button" data-copy="${esc(m.next)}">Copy</button></li>`;
+    }).join("") + "</ol></section>";
+  }
+  const now = Date.now();
+  const lanes = COLUMNS.map(col => ({ col, items: sortLane(vis.filter(m => m.col === col.id), state.lsort[col.id] ? "idle" : "", now) }));
+  // one band per stage on the cycle rail; an empty stage keeps its place in the sequence as one line
+  html += '<div class="board">';
+  lanes.forEach(({ col, items }, i) => {
+    const busy = items.some(m => liveRun(m.usage, now));
+    const by = !!state.lsort[col.id];
+    const sort = items.length > 1 || by ? `<button class="lsort" type="button" data-lsort="${col.id}" aria-pressed="${by}" title="${by ? "Sorted by idle time, longest first. Click for the default order." : "Sort this stage by idle time, longest first"}">${by ? "by idle time" : "sort by idle"}</button>` : "";
+    html += `<section class="lane${items.length ? " has" : ""}${items.some(waits) ? " waits" : ""}${busy ? " busy" : ""}"><div class="lane-h">` +
+      `<span class="step">${i + 1}</span><h2>${col.label}${busy ? '<span class="busy" title="A run of this stage is going on now">running</span>' : ""}</h2><span class="n">${items.length}</span><p><span>${esc(col.note)}</span>${sort}</p></div>` +
+      (items.length ? '<div class="cards">' + items.map(m => card(m, now, found[m.key] || null)).join("") + "</div>" : '<div class="empty">No changes</div>') + "</section>";
+  });
+  html += "</div>";
+  html += ghostSection(q);
+  // the main specs under the docket; a domain opens in the Specs tab
+  const specs = specIndex(state.data.index || "");
+  if (specs.length) {
+    rail += `<section class="specs"><h2>Main specs<span>${esc(sddDir(state.data.sdd))}/specs/</span></h2><ul>` +
+      specs.map(s => `<li><button type="button" data-spec="${esc(s.dom)}"><b>${esc(s.dom)}</b><span>${plural2(s.req, "requirement")}, ${s.ac} AC</span></button></li>`).join("") + "</ul></section>";
+  }
+  const strip = state.data.autopilot ? autopilotStrip(state.data.autopilot, Math.floor(now / 1000), state.apLog) : "";
+  return strip + (rail ? `<div class="desk"><div class="rail">${rail}</div><div class="register">${html}</div></div>` : `<div class="desk solo"><div class="register">${html}</div></div>`);
+}
+
+// The active changes of other local branches and worktrees (ghostCards): name, branch, status and tasks only — no
+// panel, no files; a change that is also in this working tree is not repeated.
+function ghostSection(q) {
+  const d = state.data, list = ghostCards(d.ghosts, d.changes, d.archive).filter(g => matches(q, g.name, g.branch, g.status, ...g.others));
+  if (!list.length) return "";
+  return `<section class="ghosts" aria-label="Changes on other branches"><h2>On other branches<span>${plural2(list.length, "change")}, read-only — switch to the branch to work on one</span></h2><div class="glist">` +
+    list.map(g => {
+      const pct = g.total ? Math.round(100 * g.done / g.total) : 0;
+      const where = g.worktree ? `worktree ${g.worktree}` : "committed on the branch";
+      return `<div class="card ghost" title="${esc(where + (g.others.length ? "; also on " + g.others.join(", ") : ""))}"><div class="t">${esc(g.name)}${apChip(g.name)}</div>` +
+        `<div class="br">${esc(g.branch)}${g.worktree ? " (worktree)" : ""}${g.others.length ? ` and ${g.others.length} more` : ""}</div>` +
+        (g.status ? `<div class="meta">Status ${esc(g.status)}</div>` : "") +
+        (g.total ? `<div class="prog${g.done === g.total ? " full" : ""}"><div class="track"><i style="width:${pct}%"></i></div><div class="lbl"><span>${g.done} of ${g.total} tasks</span></div></div>` : "") + "</div>";
+    }).join("") + "</div></section>";
+}
+
+// The "autopilot" tag after the name of a card (and of a change on another branch: autopilot's worktrees are there).
+function apChip(name) {
+  const ap = state.data && state.data.autopilot;
+  return autopilotOn(name, ap) ? '<span class="apc" title="Autopilot works on this change: a worktree of it on this machine, or its issue key in a recent tick">autopilot</span>' : "";
+}
+
+const ABANDONED = /Abandoned|Rejected/i;
+function archiveView(arch) {
+  const q = state.q.trim().toLowerCase();
+  // the files of the archived changes only after the opt-in (archButton): archive/<dir>.js of every change is loaded
+  const term = state.archSearch ? searchTerm(q) : "", found = {};
+  const kinds = { "": arch.length };
+  for (const a of arch) { const k = ABANDONED.test(a.status) ? "abandoned" : a.type || "other"; kinds[k] = (kinds[k] || 0) + 1; }
+  const vis = arch.filter(a => {
+    const k = ABANDONED.test(a.status) ? "abandoned" : a.type || "other";
+    if (state.atype && state.atype !== k) return false;
+    const r = archHits(a, term); if (r && r.n) found[a.dir] = r;
+    return matches(q, a.name, a.type, a.ticket, a.summary, a.archived) || !!found[a.dir];
+  }).sort((a, b) => (a.dir < b.dir ? 1 : a.dir > b.dir ? -1 : 0));
+  const shown = vis.slice(0, state.archLimit);
+  const label = (k) => (k ? k[0].toUpperCase() + k.slice(1) : "All");
+  let html = '<div class="arch-bar"><div class="types">' + Object.keys(kinds).map(k =>
+    `<button type="button" class="${state.atype === k ? "on" : ""}" data-atype="${esc(k)}">${esc(label(k))}<span class="n">${kinds[k]}</span></button>`).join("") +
+    `</div><span>${vis.length === arch.length ? "" : vis.length + " of "}${plural2(arch.length, "archived change")}, newest first</span></div>`;
+  if (!arch.length) return html + '<div class="notice"><h2>No archived changes yet</h2><p><code>/regent:archive</code> moves a closed change to <code>' + esc(sddDir(state.data.sdd)) + '/changes/archive/</code>; it shows up here.</p></div>';
+  if (searchTerm(q)) {
+    if (!term) html += `<p class="found" role="status">The files of the archived changes are not searched.${archButton()}</p>`;
+    else {
+      const ready = arch.filter(a => state.details[a.dir]).length, n = Object.values(found).reduce((s, r) => s + r.n, 0);
+      const hit = n ? `${plural2(n, "line")} in the files of ${plural2(Object.keys(found).length, "archived change")}` : "no line";
+      html += `<p class="found" role="status">${ready < arch.length ? `Searching the archive: ${ready} of ${arch.length} changes loaded, ${hit} so far.`
+        : n ? `${hit} ${n === 1 ? "holds" : "hold"} “${esc(term)}”.` : `No line in the archived files holds “${esc(term)}”.`}</p>`;
+    }
+  }
+  html += '<div class="arch-wrap"><table class="arch"><thead><tr><th>Archived</th><th>Change</th><th class="hide-s">Type</th><th class="hide-s">Ticket</th><th>Tasks</th><th class="hide-s">Verdict</th><th class="hide-s">Took</th><th class="hide-s">Active</th><th>Cost</th><th class="hide-s">Regent</th></tr></thead><tbody>';
+  let month = "";
+  for (const a of shown) {
+    const mo = (a.archived || "").slice(0, 7) || "undated";
+    if (mo !== month) { month = mo; html += `<tr class="month"><td colspan="10">${esc(mo)}</td></tr>`; }
+    const key = "archive/" + a.dir;
+    const ab = ABANDONED.test(a.status);
+    // its Affected Files changed after the archive, outside the cycle (sdd-check.sh stale, full builds only)
+    const stl = staleInfo(state.data.stale, a);
+    const took = days(a.created, a.archived);
+    const lu = a.cost === "" && state.usage[a.name];
+    const u = a.cost !== "" ? { cost: a.cost, active: a.active, regent: a.regent } : lu ? { cost: lu.total.cost, active: lu.total.active, regent: lu.total.regent, live: true } : null;
+    const verdict = ab ? '<span class="pill muted">Abandoned</span>' : a.verdict ? `<span class="pill ${a.verdict === "PASS" ? "ok" : "bad"}">${esc(a.verdict)}</span>` : "";
+    html += `<tr class="row${state.open === key ? " sel" : ""}" tabindex="0" data-key="${esc(key)}">` +
+      `<td class="d">${esc(a.archived || "—")}</td>` +
+      `<td><span class="nm">${esc(a.name)}</span>${a.summary ? `<span class="sm">${esc(a.summary)}</span>` : ""}${stl ? `<span class="stale" title="${esc(stl.title)}">${esc(stl.text)}</span>` : ""}${found[a.dir] ? hitList({ key }, found[a.dir]) : ""}</td>` +
+      `<td class="hide-s type">${esc(a.type || "")}</td>` +
+      `<td class="hide-s">${a.ticket && !/^(NONE|-)$/i.test(a.ticket) && !a.ticket.includes("[") ? ticketLink(a.ticket) : ""}</td>` +
+      `<td class="num">${a.total ? a.done + " of " + a.total : "—"}${a.size ? ", " + esc(a.size) : ""}</td>` +
+      `<td class="hide-s">${verdict}</td>` +
+      `<td class="hide-s num">${took !== null ? took + " d" : ""}</td>` +
+      `<td class="hide-s num">${u ? esc(fdur(u.active)) : ""}</td>` +
+      `<td class="num"${u && u.live ? ' title="Measured from the transcripts; no usage.md in the change"' : ""}>${u ? "≈ " + esc(fusd(u.cost)) : ""}</td>` +
+      `<td class="hide-s d">${esc(u ? u.regent || "" : "")}</td></tr>`;
+  }
+  html += "</tbody></table></div>";
+  html = dropEmptyColumns(html);
+  if (vis.length > shown.length) html += `<button class="more" type="button" data-more="1">Show ${Math.min(ARCHIVE_PAGE, vis.length - shown.length)} more (${vis.length - shown.length} left)</button>`;
+  return html;
+}
+
+// Removes the archive table's columns that no shown row fills (Took, Active, Cost, Regent before usage was kept).
+function dropEmptyColumns(html) {
+  const at = html.indexOf('<div class="arch-wrap">');
+  if (at < 0) return html;
+  const wrap = new DOMParser().parseFromString(html.slice(at), "text/html").querySelector(".arch-wrap");
+  const ths = [...wrap.querySelectorAll("thead th")], rows = [...wrap.querySelectorAll("tbody tr.row")];
+  const blank = (c) => !c || !c.textContent.trim() || c.textContent.trim() === "\u2014";
+  const empty = ths.map((_, i) => rows.length > 0 && rows.every(r => blank(r.children[i])));
+  if (!empty.some(Boolean)) return html;
+  for (const r of [ths[0].parentElement, ...rows]) [...r.children].forEach((c, i) => { if (empty[i]) c.remove(); });
+  wrap.querySelectorAll("tr.month td").forEach(td => td.setAttribute("colspan", ths.length - empty.filter(Boolean).length));
+  return html.slice(0, at) + wrap.outerHTML;
+}
+
+function overview(m) {
+  const at = CYCLE.findIndex(c => c.id === m.col);
+  let h = '<div class="sec"><ol class="cycle" aria-label="SDD cycle">' + CYCLE.map((c, i) => `<li class="${i < at ? "past" : i === at ? "now" : ""}"${i === at ? ' aria-current="step"' : ""}>${c.label}</li>`).join("") + "</ol></div>";
+  if (waits(m)) { const [k, what, how] = reason(m); h += `<div class="sec act ${k}"><h3>${esc(what)}</h3><p class="why">${esc(how ? how[0].toUpperCase() + how.slice(1) + "." : "")}</p>${cmdRow(m.next)}</div>`; }
+  else if (m.next) h += `<div class="sec"><h3>Next step</h3>${cmdRow(m.next)}</div>`;
+
+  // errors first; a long list keeps its tail folded (a change can carry a hundred warnings)
+  const checkList = (list) => {
+    const row = (x) => `<li><span class="pill ${x.level === "ERROR" ? "bad" : "warn"}">${x.level === "ERROR" ? "Error" : "Warning"}</span><span class="ct">` +
+      (x.file ? (x.file in m.f ? `<button class="at" type="button" data-tab="${esc(x.file)}">${esc(x.file + (x.line ? ":" + x.line : ""))}</button>` : `<span class="at">${esc(x.file + (x.line ? ":" + x.line : ""))}</span>`) : "") +
+      esc(x.text) + "</span></li>";
+    const rows = [...list.filter(x => x.level === "ERROR"), ...list.filter(x => x.level !== "ERROR")].map(row);
+    return `<ul class="checks">${rows.slice(0, HEALTH_LIMIT).join("")}</ul>` +
+      (rows.length > HEALTH_LIMIT ? `<details class="fold"><summary>${rows.length - HEALTH_LIMIT} more</summary><ul class="checks">${rows.slice(HEALTH_LIMIT).join("")}</ul></details>` : "");
+  };
+  // a draft: the same lines, with the note that they are expected (the chip on the card is muted)
+  const hc = healthChip(m);
+  if (m.health) h += `<div class="sec"><h3>Health<span>${esc(m.health.text)}, from sdd-check.sh change</span></h3>` +
+    (hc && hc.draft ? '<p class="note">A draft: missing files and template placeholders are expected until the proposal is complete — the card keeps its chip muted until the change leaves the draft.</p>' : "") + `${checkList(m.checks)}</div>`;
+  // REQ numbers against the main specs, the other active changes and the default branch (Propose / Approved only)
+  if (m.preflight) h += `<div class="sec"><h3>Preflight<span>${esc(m.preflight.text)}, from sdd-check.sh preflight</span></h3>${checkList(m.pchecks)}</div>`;
+  // an archived change: the commits that changed its Affected Files later, outside the cycle — read from data.js at
+  // render time, not from the model (the archive part is rebuilt only when the archive changed)
+  const stl = m.place === "archive" ? staleInfo(state.data.stale, m.c) : null;
+  if (stl) {
+    h += `<div class="sec"><h3>Changed outside the cycle<span>${esc(stl.text)}, from sdd-check.sh stale</span></h3><ul class="checks">` +
+      stl.commits.map(x => `<li><span class="pill warn">Commit</span><span class="ct"><span class="at">${esc(x.hash + " · " + x.date)}</span>${esc(x.subj)}</span></li>`).join("") +
+      (stl.more ? `<li><span class="pill warn">More</span><span class="ct">${esc(plural2(stl.more, "more commit"))} — the full list: /regent:status --drift</span></li>` : "") +
+      stl.other.map(x => `<li><span class="pill warn">Warning</span><span class="ct">${esc(x)}</span></li>`).join("") + "</ul>" +
+      `<p class="note">A commit after the archive changed a file of its Affected Files with no ticket key, no recorded hash and no file of ${esc(sddDir(state.data.sdd))}/changes/: the main spec may no longer describe the code — a follow-up change (/regent:bugfix, /regent:propose) brings them back together.</p></div>`;
+  }
+  if (m.overlap) {
+    // per other active change: what both touch — a REQ or INV of a domain, a path of Affected Files
+    h += `<div class="sec"><h3>Overlap<span>shared with ${m.overlap.list.length === 1 ? "another active change" : m.overlap.list.length + " active changes"}, from sdd-check.sh overlap</span></h3><ul class="checks">` +
+      m.overlap.list.map(x => `<li><span class="pill warn">Overlap</span><span class="ct"><button class="at" type="button" data-key="${esc("active/" + x.name)}">${esc(x.name)}</button>` +
+        esc(x.items.length ? x.items.join(", ") + (x.more ? " and " + x.more + " more" : "") : plural2(x.n, "shared item")) + "</span></li>").join("") + "</ul></div>";
+  }
+
+  // cycle time per step, from Created, the task commits, the verification Date and the archive date (cycleTimes)
+  const ct = cycleTimes(m, Date.now());
+  if (ct) {
+    const max = Math.max(1, ...ct.steps.map(s => s.days || 0));
+    h += `<div class="sec"><h3>Cycle time<span>${ct.text ? esc(ct.text) + (ct.open ? "" : " in all") : "no Created date"}</span></h3><ul class="ctime">` +
+      ct.steps.map(s => `<li class="${s.open ? "open" : s.days === null ? "none" : ""}"><span>${esc(s.label)}</span>` +
+        `<span class="bar"><i style="width:${s.days === null ? 0 : Math.round(100 * Math.max(s.days, 0.02 * max) / max)}%"></i></span>` +
+        `<span class="n">${s.days === null ? "—" : esc(s.text)}</span>` +
+        (s.from || s.to ? `<span class="at">${esc((s.from || "?") + " → " + (s.to || (s.open ? "today" : "?")))}</span>` : "") + "</li>").join("") + "</ul></div>";
+  }
+
+  const ev = [];
+  if (m.created) ev.push({ d: m.created, k: "", w: "Proposal created", s: [m.type, m.ticket].filter(Boolean).join(", ") });
+  for (const x of m.decisions) ev.push({ d: x.date, k: x.type === "AMEND" ? "you" : "", cat: "decision", w: x.type[0] + x.type.slice(1).toLowerCase(), s: (x.issue ? x.issue + ": " : "") + x.res });
+  for (const t of m.tasks.list) {
+    if (!t.done) continue;
+    const c = t.hash && m.commits.get(t.hash), href = t.hash ? commitAddr(c, t.hash) : "";
+    // a commit with a web address (commiturl of data.js): its hash links to it — HTML after the text (x)
+    ev.push({ d: c ? c.date : "", k: "commit", cat: "task", w: `${t.id || "Task"} done`,
+      s: (t.title || "") + (t.hash && !href ? `, commit \`${t.hash.slice(0, 7)}\`` + (c ? " " + c.subj : "") : ""),
+      x: href ? ", commit " + commitA(href, t.hash) + (c ? " " + esc(c.subj) : "") : "" });
+  }
+  if (m.usage) for (const r of m.usage.runs) ev.push({ d: r.start, k: "", cat: "run", w: r.cmd, s: `${r.cost} in ${r.active}, ${r.calls} calls, Regent ${r.ver}` });
+  if (m.vdate || m.verdict) ev.push({ d: m.vdate, k: m.verdict === "PASS" ? "ok" : "bad", w: "Verification " + (m.verdict || "?"), s: m.vhead ? "at " + m.vhead.slice(0, 7) : "" });
+  if (m.place === "archive") ev.push({ d: m.c.archived, k: "ok", w: /Abandoned|Rejected/i.test(m.status) ? "Abandoned" : "Archived", s: "" });
+  else if (waits(m)) ev.push({ d: "", k: "you", w: "Waiting for you", s: reason(m)[1] });
+  ev.forEach((e, i) => (e.i = i));
+  // a date without a time (verification, a commit day) sorts after the timed runs of that day
+  const key = (d) => (d.length === 10 ? d + " 24:00" : d);
+  ev.sort((a, b) => (a.d && b.d ? key(a.d).localeCompare(key(b.d)) : 0) || a.i - b.i);
+  if (ev.length) {
+    // a long change has hundreds of entries: chips per kind, and the latest TL_LIMIT until asked for the rest
+    const cats = [["", "All"], ["decision", "Decisions"], ["task", "Tasks"], ["run", "Runs"]].filter(([c]) => !c || ev.some(e => e.cat === c));
+    const f = cats.some(([c]) => c === state.tlf) ? state.tlf : "";
+    const list = f ? ev.filter(e => e.cat === f) : ev;
+    const cut = state.tlAll ? 0 : Math.max(0, list.length - TL_LIMIT);
+    h += '<div class="sec"><h3>Timeline<span>' + list.length + (list.length === 1 ? " entry" : " entries") + ", oldest first</span></h3>" +
+      (cats.length > 2 ? '<div class="types tl-f">' + cats.map(([c, l]) => `<button type="button" class="${c === f ? "on" : ""}" data-tlf="${c}">${l}<span class="n">${c ? ev.filter(e => e.cat === c).length : ev.length}</span></button>`).join("") + "</div>" : "") +
+      (cut ? `<button class="more" type="button" data-tlall="1">Show ${cut} earlier ${cut === 1 ? "entry" : "entries"}</button>` : "") +
+      '<ul class="tl">' + list.slice(cut).map(e =>
+        `<li class="k-${e.k}"><span class="d">${esc(e.d || "—")}</span><span class="w">${esc(e.w)}</span>${e.s || e.x ? `<span class="s">${e.s ? inline(e.s) : ""}${e.x || ""}</span>` : ""}</li>`).join("") + "</ul></div>";
+  }
+
+  if (m.total) {
+    let g = null;
+    h += `<div class="sec"><h3>Tasks<span>${m.done} of ${m.total} done${m.size ? ", size " + esc(m.size) : ""}</span></h3><ul class="tasks">`;
+    for (const t of m.tasks.list) {
+      if (t.grp !== g) { g = t.grp; if (g) h += `<li class="g">${esc(g)}</li>`; }
+      h += `<li class="task${t.done ? " done" : ""}"><span class="box">${t.done ? "✓" : ""}</span><span class="tt">` +
+        (t.id ? `<span class="id">${esc(t.id)}</span>` : "") + (t.tag ? `<span class="tg">${esc(t.tag)}</span>` : "") + esc(t.title) +
+        (t.reqs.length ? `<span class="r">${esc(t.reqs.join(", "))}</span>` : "") + "</span>" +
+        (t.hash ? commitTag(m, t.hash) : "") + "</li>";
+    }
+    h += "</ul></div>";
+  }
+  if (m.runs.length) {
+    const all = currentStages(m.runs);
+    h += `<div class="sec"><h3>Verification<span>${m.runs.length === 1 ? "1 run" : m.runs.length + " runs, oldest first"}</span></h3>` +
+      m.runs.map((r, i) => {
+        const word = (r.verdict.match(/^[A-Z]+/) || [""])[0];
+        const pill = word ? `<span class="pill ${word === "PASS" ? "ok" : word === "WARN" ? "warn" : "bad"}" title="${esc(r.derived ? r.verdict + " (from the stage table)" : r.verdict)}">${esc(word)}</span>` : "";
+        const done = {}; r.stages.forEach(s => { done[s.n] = s; });
+        return `<div class="vrun${i === m.runs.length - 1 ? " last" : ""}"><div class="vrun-h"><b>Run ${i + 1}</b>` +
+          (r.title ? `<span class="vt">${esc(r.title)}</span>` : "") + `<span class="vr">${pill}${r.date ? `<span>${esc(r.date)}</span>` : ""}</span></div>` +
+          `<div class="vgrid">` + all.map(a => { const s = done[a.n];
+            return s ? `<div class="vst ${s.k}" title="${esc(s.n + ". " + s.name + ": " + s.status)}"><b>${s.n}. ${esc(s.name)}</b><span>${esc(s.status)}</span></div>`
+              : `<div class="vst skip"><b>${a.n}. ${esc(a.name)}</b><span>Not rerun</span></div>`; }).join("") + "</div></div>";
+      }).join("") + "</div>";
+  }
+  return h;
+}
+
+function files(m) {
+  const names = Object.keys(m.f).filter(p => !(m.usage && p === "usage.md"));
+  const rank = (p) => { const i = FILE_ORDER.indexOf(p); return i >= 0 ? i : p.startsWith("specs/") ? 10 : 20; };
+  return names.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+// The board shows the summaries of data.js. The files of a change come from active/<dir>.js or archive/<dir>.js,
+// loaded when its panel opens; an active one is loaded again when data.js names a new signature for its file.
+function getModel(key) {
+  if (!key.startsWith("archive/")) {
+    const card = state.models.find(x => x.key === key);
+    if (!card) return null;
+    const dir = card.c.dir, det = state.active[dir], st = fileState(det, card.c.sig);
+    if (st === "load" || st === "stale") loadActive(dir, card.c.sig);
+    if (st === "load" || st === "error") return { pending: true, s: card.c, path: "active/", error: st === "error" };
+    // built again when data.js changed (a new card: its drift and usage), not only when the file did
+    if (det.card !== card) { det.card = card; det.model = model(Object.assign({}, card.c, { sdd: state.data.sdd, files: det.files, checks: det.health, pchecks: det.preflight, overlaps: det.overlap }), commitMap(det.commits), card.usage); }
+    return det.model;
+  }
+  const dir = key.slice(8);
+  const s = (state.data.archive || []).find(a => a.dir === dir);
+  if (!s) return null;
+  if (state.amodels[dir]) return state.amodels[dir];
+  const det = state.details[dir];
+  if (!det) { loadDetail(dir); return { pending: true, s, path: "archive/" }; }
+  if (det.error) return { pending: true, s, path: "archive/", error: true };
+  return (state.amodels[dir] = model({ name: s.name, dir, place: "archive", archived: s.archived, updated: "", drift: 0, files: det.files }, commitMap(det.commits), state.usage[s.name]));
+}
+function loadScript(id, src, failed) {
+  if (state.loading[id]) return;
+  state.loading[id] = true;
+  if (SNAP) {
+    // a snapshot (dashboard.sh --export): the file is inlined as a function — run it instead of loading it
+    const f = SNAP[decodeURIComponent(src.split("?")[0])];
+    setTimeout(() => { delete state.loading[id]; if (typeof f === "function") f(); else failed(); }, 0);
+    return;
+  }
+  const s = document.createElement("script");
+  s.src = src;
+  s.onload = () => { s.remove(); delete state.loading[id]; };
+  s.onerror = () => { s.remove(); delete state.loading[id]; failed(); };
+  document.head.appendChild(s);
+}
+function loadDetail(dir) {
+  loadScript("archive/" + dir, "archive/" + encodeURIComponent(dir) + ".js?t=" + Date.now(),
+    () => { state.details[dir] = { error: true }; if (state.open === "archive/" + dir) drawer(); if (state.archSearch) renderSoon(); });
+}
+window.regentArchive = function (dir, d) {
+  state.details[dir] = d;
+  if (state.open === "archive/" + dir) drawer();
+  if (state.archSearch) renderSoon();
+};
+function loadActive(dir, sig) {
+  loadScript("active/" + dir + "@" + sig, "active/" + encodeURIComponent(dir) + ".js?t=" + encodeURIComponent(sig), () => {
+    if (state.want[dir] !== sig) return;
+    state.active[dir] = { sig, error: true };
+    if (state.open === "active/" + dir) drawer();
+  });
+  state.want[dir] = sig;
+}
+// active/<dir>.js: the file carries no signature of its own — it answers the latest request for that change
+window.regentActive = function (dir, d) {
+  state.active[dir] = { sig: state.want[dir] || "", files: d.files || [], commits: d.commits || "", health: d.health || "", preflight: d.preflight || "", overlap: d.overlap || [] };
+  if (state.open === "active/" + dir) drawer();
+  if (searchTerm(state.q) || state.view === "specs") renderSoon();
+};
+
+// ---------- full-text search ----------
+// The header search matches the files of active changes too. Their active/<dir>.js are loaded on the first search,
+// not with the board, and again only when data.js names a new signature (fileState) — the poll stays one small file.
+function wantFiles() {
+  if (!searchTerm(state.q)) return;
+  for (const m of state.models) {
+    const st = fileState(state.active[m.c.dir], m.c.sig);
+    if (st === "load" || st === "stale") loadActive(m.c.dir, m.c.sig);
+  }
+}
+// The hits of a change for term, searched once per loaded file and term; null while its file is not loaded.
+function contentHits(m, term) {
+  const det = state.active[m.c.dir];
+  if (!term || !det || det.error) return null;
+  const c = state.hits[m.c.dir];
+  if (c && c.det === det && c.term === term) return c.r;
+  const r = searchChange(det.files, det.health, term, HIT_LIMIT, (p) => !(m.usage && p === "usage.md"), det.preflight);
+  state.hits[m.c.dir] = { det, term, r };
+  return r;
+}
+// The archived changes are searched only on request: "Also search the archive" (archButton) loads archive/<dir>.js
+// of every archived change, ARCH_LOADS at a time, and shows the hits in the Archive tab; without it no file of the
+// archive is loaded. Cleared with the term.
+const ARCH_LOADS = 6;
+function archButton() {
+  const arch = (state.data && state.data.archive) || [];
+  if (!arch.length || !searchTerm(state.q)) return "";
+  if (state.archSearch && state.view === "archive") return "";
+  return ` <button class="lsort" type="button" data-asearch="1">${state.archSearch ? "Show the archive hits" : `Also search the archive (${plural2(arch.length, "change")})`}</button>`;
+}
+function wantArchive() {
+  if (!searchTerm(state.q)) return;
+  let busy = Object.keys(state.loading).filter(k => k.startsWith("archive/")).length;
+  for (const a of state.data.archive || []) {
+    if (busy >= ARCH_LOADS) break;
+    if (state.details[a.dir] || state.loading["archive/" + a.dir]) continue;
+    loadDetail(a.dir); busy++;
+  }
+}
+// The hits of an archived change for term, searched once per loaded file and term; null while it is not loaded.
+// usage.md is left out — the Usage tab shows it.
+function archHits(a, term) {
+  const det = state.details[a.dir];
+  if (!term || !det || det.error) return null;
+  const c = state.ahits[a.dir];
+  if (c && c.det === det && c.term === term) return c.r;
+  const r = searchChange(det.files, "", term, HIT_LIMIT, (p) => p !== "usage.md");
+  state.ahits[a.dir] = { det, term, r };
+  return r;
+}
+// many files arrive at once on the first search: one render for them
+let soon = 0;
+function renderSoon() { if (!soon) soon = setTimeout(() => { soon = 0; if (state.data) render(); }, 50); }
+// After a hit is clicked: the panel scrolls to the block of the rendered file that holds its line — the file is
+// rendered with the source line of every block (md(…, 1): data-line), blockAt picks the block. Without tagged
+// blocks it falls back to the approximate way: the n-th block with the term, n = the lines with the term before
+// the hit (one block may hold several such lines).
+function jumpTo(el, m) {
+  const j = state.jump;
+  if (!j || j.key !== m.key || j.file !== state.tab) return;
+  state.jump = null;
+  const tagged = [...el.querySelectorAll(".md [data-line]")], at = blockAt(tagged.map(b => +b.dataset.line), j.line);
+  if (at >= 0) { tagged[at].classList.add("jump"); tagged[at].scrollIntoView({ block: "center" }); return; }
+  const body = m.f[j.file] || "", low = j.term;
+  const n = body.split("\n").slice(0, j.line - 1).filter(l => l.toLowerCase().includes(low)).length;
+  const blocks = [...el.querySelectorAll(".md p, .md li, .md th, .md td, .md pre, .md h1, .md h2, .md h3, .md h4, .md h5, .md h6")]
+    .filter(b => !b.querySelector("p, li, td, pre") && b.textContent.toLowerCase().includes(low));
+  const b = blocks[Math.min(n, blocks.length - 1)];
+  if (b) { b.classList.add("jump"); b.scrollIntoView({ block: "center" }); }
+}
+
+// What the drawer last showed: kept in JS, not in data-key / data-tab on #drawer, which the click handler would match.
+const drawn = { key: "", tab: "" };
+function drawer() {
+  if (!state.open) return;
+  const m = getModel(state.open);
+  const el = $("drawer");
+  if (!m) { closeDrawer(); return; }
+  if (m.pending) {
+    el.innerHTML = `<div class="dr-h"><div class="dr-top"><h2>${esc(m.s.name)}</h2><button class="x" type="button" data-close="1">Close</button></div>` +
+      `<div class="dr-meta"><span class="mono">${esc(sddDir(state.data.sdd))}/changes/${m.path === "archive/" ? "archive/" : ""}${esc(m.s.dir)}/</span></div></div>` +
+      `<div class="dr-b"><div class="loading">${m.error ? "Could not load " + m.path + esc(m.s.dir) + ".js — rerun dashboard.sh." : "Loading…"}</div></div>`;
+    drawn.key = ""; el.classList.add("on"); el.setAttribute("aria-hidden", "false"); $("scrim").classList.add("on");
+    return;
+  }
+  const body = el.querySelector(".dr-b");
+  const keep = body && drawn.key === m.key && drawn.tab === state.tab ? body.scrollTop : 0;
+  const fl = files(m);
+  const tabs = ["overview", ...(m.usage ? ["usage"] : []), ...fl];
+  if (!tabs.includes(state.tab)) state.tab = "overview";
+  const content = state.tab === "overview" ? overview(m) : state.tab === "usage" ? usageSection(m.usage, m.size) :
+    editLink(`${sddDir(state.data.sdd)}/changes/${m.place === "archive" ? "archive/" : ""}${m.c.dir}/${state.tab}`) + '<div class="md">' + md(m.f[state.tab], 1, (h) => commitMdLink(m, h)) + "</div>";
+  const meta = [m.type && esc(m.type), m.ticket && ticketLink(m.ticket), m.status && esc("Status " + m.status),
+    m.place === "active" && activityText(activity(m)) && esc(activityText(activity(m)) + idleNote(m))].filter(Boolean);
+  el.innerHTML = `<div class="dr-h"><div class="dr-top"><div>${m.flag ? `<span class="status ${m.flag[0]}">${esc(m.flag[1][0].toUpperCase() + m.flag[1].slice(1))}</span>` : ""}<h2>${esc(m.name)}</h2></div><button class="x" type="button" data-close="1">Close</button></div>` +
+    `<div class="dr-meta">${meta.map(x => `<span>${x}</span>`).join("")}<span class="mono">${esc(sddDir(state.data.sdd))}/changes/${m.place === "archive" ? "archive/" : ""}${esc(m.c.dir)}/</span></div>` +
+    `<div class="tabs">` + tabs.map(t => `<button class="tab${t === state.tab ? " on" : ""}" data-tab="${esc(t)}">${t === "overview" ? "Overview" : t === "usage" ? "Usage" : esc(t)}</button>`).join("") + "</div></div>" +
+    `<div class="dr-b">${content}</div>`;
+  drawn.key = m.key; drawn.tab = state.tab;
+  el.querySelector(".dr-b").scrollTop = keep;
+  jumpTo(el, m);
+  el.classList.add("on"); el.setAttribute("aria-hidden", "false"); $("scrim").classList.add("on");
+}
+// ", idle N days" after the last activity in the panel, as on the card: "" while a run goes on or within a day.
+function idleNote(m) {
+  const now = Date.now(), a = activity(m), i = liveRun(m.usage, now) || !a ? null : idleInfo(a.date, now, idleThreshold(state.data.idle));
+  return i ? ", " + i.text : "";
+}
+// A ticket key as a link when data.js names the address of a ticket (REGENT_BOARD_TICKET_URL), else as text: HTML.
+function ticketLink(t) {
+  const h = ticketHref(state.data && state.data.tickets, t);
+  return h ? `<a class="tk" href="${esc(h)}" target="_blank" rel="noopener noreferrer" title="${esc("Open " + t)}">${esc(t)}</a>` : esc(t);
+}
+// The web address of a task commit (commiturl of data.js: REGENT_BOARD_COMMIT_URL or the origin remote) — the full
+// hash git gave its date with, else the hash tasks.md records; "" without an address.
+function commitAddr(c, hash) {
+  return commitHref(state.data && state.data.commiturl, (c && c.full) || hash);
+}
+function commitA(href, hash) {
+  return `<a class="cm" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc("Open commit " + hash)}">${esc(hash.slice(0, 7))}</a>`;
+}
+// The hash of a task in the Tasks list: a link to the commit when there is an address, else text.
+function commitTag(m, hash) {
+  const href = commitAddr(m.commits && m.commits.get(hash), hash);
+  return href ? `<a class="h" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc("Open commit " + hash)}">${esc(hash.slice(0, 7))}</a>`
+    : `<span class="h">${esc(hash.slice(0, 7))}</span>`;
+}
+// The hash of a "Commit HEAD:" line of a change file: a link to the commit when there is an address (shown as
+// written in the file, the address from the full hash when the board knows it), else "" — the text stays.
+function commitMdLink(m, hash) {
+  const href = commitAddr(m.commits && m.commits.get(hash), hash);
+  return href ? `<a class="cm" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc("Open commit " + hash)}">${esc(hash)}</a>` : "";
+}
+// "Open in <editor>" for file rel of the project (REGENT_BOARD_EDITOR, the root in data.js), at line when given;
+// nothing in a snapshot.
+function editLink(rel, line) {
+  const d = state.data || {}, l = editorLink(d.editor, d.root, rel, line);
+  return l ? `<p class="edit"><a href="${esc(l.href)}" title="${esc(rel)}">Open in ${esc(l.label)}</a></p>` : "";
+}
+function openDrawer(key, tab) {
+  state.open = key; state.tab = tab || "overview"; state.tlAll = false;
+  writeHash(); render();
+}
+function closeDrawer() {
+  state.open = null; writeHash();
+  $("drawer").classList.remove("on"); $("drawer").setAttribute("aria-hidden", "true"); $("scrim").classList.remove("on");
+  document.querySelectorAll(".sel").forEach(c => c.classList.remove("sel"));
+}
+function writeHash() {
+  const p = new URLSearchParams();
+  if (state.view !== "board") p.set("v", state.view);
+  if (state.view === "specs" && state.spec) p.set("s", state.spec);
+  if (state.open) { p.set("c", state.open); if (state.tab !== "overview") p.set("f", state.tab); }
+  const h = p.toString();
+  history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
+}
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (["archive", "insights", "specs"].includes(p.get("v"))) state.view = p.get("v");
+  if (p.get("s")) state.spec = p.get("s");
+  if (p.get("c")) { state.open = p.get("c"); state.tab = p.get("f") || "overview"; }
+}
+
+function copy(text, el) {
+  const done = () => { el.textContent = "Copied"; setTimeout(() => (el.textContent = "Copy"), 1200); };
+  if (navigator.clipboard && window.isSecureContext !== false) navigator.clipboard.writeText(text).then(done, () => fallback());
+  else fallback();
+  function fallback() {
+    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done(); } catch (e) { /* nothing to do */ }
+    ta.remove();
+  }
+}
+
+// ---------- events ----------
+document.addEventListener("click", (e) => {
+  // a link (a ticket, the editor, a link of an artifact) opens itself, not the card or row it stands in
+  if (e.target.closest("a[href]")) return;
+  const c = e.target.closest("[data-copy]");
+  if (c) { e.stopPropagation(); copy(c.dataset.copy, c); return; }
+  if (e.target.closest("[data-close]") || e.target.id === "scrim") { closeDrawer(); return; }
+  const t = e.target.closest("[data-tab]");
+  if (t) { state.tab = t.dataset.tab; writeHash(); drawer(); return; }
+  const v = e.target.closest("[data-view]");
+  if (v) { state.view = v.dataset.view; writeHash(); render(); window.scrollTo(0, 0); return; }
+  const sp = e.target.closest("[data-spec]");
+  if (sp) { state.view = "specs"; state.spec = sp.dataset.spec; writeHash(); render(); window.scrollTo(0, 0); return; }
+  const rq = e.target.closest("[data-req]");
+  if (rq) { if (state.sopen[rq.dataset.req]) delete state.sopen[rq.dataset.req]; else state.sopen[rq.dataset.req] = 1; render(); return; }
+  const a = e.target.closest("[data-atype]");
+  if (a) { state.atype = a.dataset.atype; state.archLimit = ARCHIVE_PAGE; render(); return; }
+  if (e.target.closest("[data-more]")) { state.archLimit += ARCHIVE_PAGE; render(); return; }
+  const tf = e.target.closest("[data-tlf]");
+  if (tf) { state.tlf = tf.dataset.tlf; state.tlAll = false; drawer(); return; }
+  if (e.target.closest("[data-tlall]")) { state.tlAll = true; drawer(); return; }
+  const ls = e.target.closest("[data-lsort]");
+  if (ls) {
+    if (state.lsort[ls.dataset.lsort]) delete state.lsort[ls.dataset.lsort]; else state.lsort[ls.dataset.lsort] = 1;
+    try { localStorage.setItem("regent-lane-sort", JSON.stringify(state.lsort)); } catch (err) { /* not remembered */ }
+    render(); return;
+  }
+  if (e.target.closest("[data-asearch]")) { state.archSearch = true; state.view = "archive"; writeHash(); render(); window.scrollTo(0, 0); return; }
+  const hf = e.target.closest("[data-hfile]");
+  if (hf) {
+    // a hit of the full-text search: its file, scrolled to the line; a hit in the health lines: the overview
+    if (hf.dataset.hfile) state.jump = { key: hf.dataset.key, file: hf.dataset.hfile, line: +hf.dataset.hline, term: searchTerm(state.q) };
+    openDrawer(hf.dataset.key, hf.dataset.hfile || "overview"); return;
+  }
+  const k = e.target.closest("[data-key]");
+  if (k) openDrawer(k.dataset.key);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.open) { closeDrawer(); return; }
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-key]:not(button)")) { e.preventDefault(); e.target.click(); }
+});
+$("q").addEventListener("input", (e) => {
+  state.q = e.target.value; state.archLimit = ARCHIVE_PAGE;
+  // the archive is searched per term the user asked for it: an emptied box turns it off
+  if (!searchTerm(state.q)) state.archSearch = false;
+  render();
+});
+
+// ---------- data ----------
+window.regentBoard = function (d) {
+  state.loaded = true;
+  $("stamp").classList.remove("stale");
+  $("stamp").innerHTML = SNAP ? `Snapshot of ${esc(d.generated || "")}` : `<span class="dot"></span>Data as of ${esc(d.generated || "")}`;
+  // the same data: render again only when the clock moved what the board shows (a run went quiet, a new day)
+  if (d.sig && d.sig === state.sig) { if (state.data && clockKey(Date.now()) !== state.clock) render(); return; }
+  state.sig = d.sig || "";
+  const asig = JSON.stringify(d.archive || []);
+  if (asig !== state.asig) { state.asig = asig; state.details = {}; state.amodels = {}; }
+  state.data = d;
+  state.usage = usageMap(d.usage);
+  const sigs = d.sigs || {};
+  state.models = d.changes.map(c => cardModel(Object.assign(c, { sig: sigs[c.dir] || "" }), state.usage[c.name]));
+  for (const dir of Object.keys(state.active)) if (!(dir in sigs)) { delete state.active[dir]; delete state.hits[dir]; }
+  for (const dom of Object.keys(state.specs)) if (!(dom in (d.ssigs || {}))) delete state.specs[dom];
+  render();
+};
+// What on the board depends on the browser clock: the live run of each card (its minutes) and its idle days.
+function clockKey(now) {
+  const ap = state.data && state.data.autopilot, sec = Math.floor(now / 1000);
+  // the autopilot strip: its state (a window opens, a limit ends) and the snapshot's age in minutes
+  const apk = ap ? JSON.stringify(autopilotState(ap, sec)) + (ap.snap ? Math.floor((sec - ap.snap.at) / 60) : "") : "";
+  return state.models.map(m => { const l = liveRun(m.usage, now); const a = activity(m); return (l ? l.text : "") + "/" + (a ? idleDays(a.date, now) : ""); }).join("|") + apk;
+}
+let failed = 0;
+function load() {
+  if (SNAP) { SNAP["data.js"](); return; }
+  const s = document.createElement("script");
+  s.src = "data.js?t=" + Date.now();
+  s.onload = () => { s.remove(); failed = 0; };
+  s.onerror = () => {
+    s.remove(); failed++;
+    if (!state.loaded) $("main").innerHTML = '<div class="notice"><h2>No board data</h2><p>data.js is missing next to this page. In the project root run:</p><pre><code>bash ${CLAUDE_PLUGIN_ROOT}/scripts/dashboard.sh --open</code></pre><p>or <code>/regent:dashboard</code> in Claude Code.</p></div>';
+    else $("stamp").classList.add("stale");
+  };
+  document.head.appendChild(s);
+}
+// Details panel width: dragged on its left edge, remembered per browser when storage works.
+const DRAWER_W = 780, DRAWER_MIN = 420;
+function drawerMax() { return Math.max(DRAWER_MIN, window.innerWidth - 80); }
+function setDrawerW(w, save) {
+  w = Math.round(Math.min(drawerMax(), Math.max(DRAWER_MIN, w)));
+  document.documentElement.style.setProperty("--drawer-w", w + "px");
+  const g = $("grip"); g.setAttribute("aria-valuenow", w); g.setAttribute("aria-valuemin", DRAWER_MIN); g.setAttribute("aria-valuemax", drawerMax());
+  if (save) try { localStorage.setItem("regent-drawer-w", String(w)); } catch (e) { /* storage blocked: width lasts this page */ }
+  return w;
+}
+let drawerW = DRAWER_W;
+try { drawerW = +localStorage.getItem("regent-drawer-w") || DRAWER_W; } catch (e) { /* storage blocked: default width */ }
+drawerW = setDrawerW(drawerW, false);
+(() => {
+  const g = $("grip");
+  g.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); try { g.setPointerCapture(e.pointerId); } catch (err) { /* synthetic event */ } document.body.classList.add("resizing");
+    const move = (ev) => { drawerW = setDrawerW(window.innerWidth - ev.clientX, false); };
+    const up = () => { g.removeEventListener("pointermove", move); document.body.classList.remove("resizing"); drawerW = setDrawerW(drawerW, true); };
+    g.addEventListener("pointermove", move);
+    g.addEventListener("pointerup", up, { once: true }); g.addEventListener("pointercancel", up, { once: true });
+  });
+  g.addEventListener("dblclick", () => { drawerW = setDrawerW(DRAWER_W, true); });
+  g.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 120 : 40;
+    if (e.key === "ArrowLeft") drawerW = setDrawerW(drawerW + step, true);
+    else if (e.key === "ArrowRight") drawerW = setDrawerW(drawerW - step, true);
+    else if (e.key === "Home") drawerW = setDrawerW(DRAWER_W, true);
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  window.addEventListener("resize", () => { drawerW = setDrawerW(drawerW, false); });
+})();
+// Theme: Auto follows the system; Light and Dark set data-theme on <html>. Remembered per browser when storage works.
+const THEMES = ["auto", "light", "dark"];
+function applyTheme(t) {
+  if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
+  $("theme-l").textContent = t[0].toUpperCase() + t.slice(1);
+  $("theme").title = t === "auto" ? "Theme follows the system. Click for light." : t === "light" ? "Light theme. Click for dark." : "Dark theme. Click to follow the system.";
+}
+let theme = "auto";
+try { theme = localStorage.getItem("regent-theme") || "auto"; } catch (e) { /* storage blocked: Auto */ }
+if (!THEMES.includes(theme)) theme = "auto";
+applyTheme(theme);
+// "toggle" does not bubble: caught on the way down
+document.addEventListener("toggle", (e) => { if (e.target.matches && e.target.matches("[data-aplog]")) state.apLog = e.target.open; }, true);
+$("theme").addEventListener("click", () => {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  applyTheme(theme);
+  try { localStorage.setItem("regent-theme", theme); } catch (e) { /* not remembered */ }
+});
+
+window.addEventListener("hashchange", () => {
+  state.open = null; state.view = "board"; state.tab = "overview"; readHash();
+  if (!state.data) return;
+  if (!state.open) closeDrawer();
+  render();
+});
+readHash();
+if (typeof stageOf !== "function" || typeof insightsView !== "function" || typeof specsView !== "function") {
+  $("main").innerHTML = '<div class="notice"><h2>Board files incomplete</h2><p>dashboard-lib.js, dashboard-insights.js or dashboard-specs.js is missing next to this page. In the project root run:</p><pre><code>bash ${CLAUDE_PLUGIN_ROOT}/scripts/dashboard.sh --open</code></pre><p>or <code>/regent:dashboard</code> in Claude Code.</p></div>';
+} else {
+  load();
+  if (!SNAP) setInterval(load, POLL_MS);
+}
+</script>
+</body>
+</html>

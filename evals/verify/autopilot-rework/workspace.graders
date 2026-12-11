@@ -1,0 +1,7 @@
+# Workspace graders — scored by scripts/eval-score.sh after the run (docs/evals.md → Workspace graders).
+# <name>: <command> — passes when the command, run in the run's workspace, exits 0 with empty stdout.
+# The Rework rule: one open Fixes task (the declined remark gets none), tasks.md the only file changed, committed.
+one-fixes-task: test "$(awk '/^## Fixes/ { f = 1 } f && /^- \[ \] T-/' ai/changes/ui-search/tasks.md | wc -l | tr -d ' ')" = 1
+only-tasks-changed: git diff --name-only rework-start HEAD -- . ':(exclude)ai/changes/ui-search/tasks.md'
+tasks-committed: git status --porcelain -- ai/
+on-change-branch: test "$(git rev-parse --abbrev-ref HEAD)" = regent/ui-search

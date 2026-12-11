@@ -1,7 +1,7 @@
 schema_version: "1.0"
 name: apply-train-two-tasks
 description: Two independent [BE] tasks (note-search) — delegation, a commit and a trace per task.
-tags: [apply, apply-train]
+tags: [apply, apply-train, smoke, apply-smoke]
 runs: 2
 context:
   scaffold_script: scaffold.sh

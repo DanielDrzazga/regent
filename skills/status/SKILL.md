@@ -1,7 +1,7 @@
 ---
-description: SDD project status overview — configuration, active changes, "where am I" after an interrupted session, archive, specifications
+description: Where each Regent SDD change in ai/changes/ stands and the next /regent: command — "where did we stop", "what next", "can I archive", after an interrupted session. Only in projects with ai/changes/; not for git, MR, PR or CI status.
 argument-hint: '[--drift]'
-allowed-tools: Read, Grep, Glob, Bash(ls:*), Bash(git log:*), Bash(git status:*), Bash(git rev-parse:*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/sdd-check.sh:*)
+allowed-tools: Read, Grep, Glob, Bash(ls:*), Bash(git log:*), Bash(git status:*), Bash(git rev-parse:*), Bash(regent-sdd-check:*)
 ---
 
 # /regent:status — Project status overview
@@ -24,6 +24,13 @@ agent model could improve; it must be instant. Runs in the main session.
 
 ---
 
+## Step 0: Regent project?
+
+`ls ai/docs/` fails (no `ai/docs/`) → answer in one sentence and stop: "This project does not use Regent yet
+(no `ai/docs/`) — run `/regent:init`."
+
+---
+
 ## Step 1: Configuration
 
 ```
@@ -42,8 +49,7 @@ agent model could improve; it must be instant. Runs in the main session.
 ✅ / ⬜ ai/docs/patterns/exception-patterns.md
 ✅ / ⬜ ai/docs/patterns/logging-patterns.md
 ✅ / ⬜ ai/docs/patterns/frontend-patterns.md (only projects with a frontend)
-✅ / ⬜ ai/docs/adr/ (optional — the architect's ADRs; not from /regent:init)
-✅ / ⬜ ai/docs/observability/ (authored — Kibana dashboards/alerts; not from /regent:init)
+✅ / ⬜ ai/docs/observability/ (authored — dashboards and alerts described in ai/docs/observability/; not from /regent:init)
 
 ### Status: CONFIGURED / PARTIALLY CONFIGURED / NOT CONFIGURED
 
@@ -55,9 +61,13 @@ If NOT CONFIGURED → "Run /regent:init"
 ## Step 2: Active changes
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/scripts/sdd-check.sh status      # one line per active change: Status, tasks x/y, verification verdict
+regent-sdd-check status      # one line per active change: Status, tasks x/y, verification verdict
 ```
 Take the numbers in the table from the script output — do not count checkboxes yourself.
+Its WARN about unaccepted init drafts (`ai/docs/.draft`) goes first in the overview; its Regent version,
+`SDD directory` and `Artifact language` lines go under the configuration with the origin each names
+(`.claude/regent.conf`, a plugin option, default). Change a value in `.claude/regent.conf`; a plugin option is
+only the user's default; moving the directory: `context/sdd.md` → SDD directory and `.claude/regent.conf`.
 
 ```
 ## Active changes
@@ -109,6 +119,7 @@ This is the rescue after an interrupted session: the user does not have to remem
 | Signal on disk | Stage | Next step |
 |---|---|---|
 | no `proposal.md` | change incomplete | `/regent:propose {name}` from scratch (or delete the directory) |
+| `Status: Draft` + `Origin: hotfix` | hotfix follow-up, the proper fix is pending | `/regent:bugfix {name}` |
 | `Status: Draft` | proposal awaits acceptance | read the files → `approve` in `/regent:propose` |
 | `Status: Rejected` | rejected at the proposal stage | `/regent:archive {name} --abandon` or `/regent:propose` with a new approach |
 | `Status: Approved`, 0 tasks `[x]` | ready for implementation | `/regent:apply {name}` |
@@ -118,7 +129,7 @@ This is the rescue after an interrupted session: the user does not have to remem
 | `verification.md` = PASS | ready to close | `/regent:archive {name}` |
 
 **Code drift relative to verification (soft warning):** when `verification.md` has PASS,
-run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sdd-check.sh drift {name}`. WARN (a file from Affected Files changed since `Commit HEAD`) →
+run `regent-sdd-check drift {name}`. WARN (a file from Affected Files changed since `Commit HEAD`) →
 "⚠️ the change's code moved after verification — consider re-running `/regent:verify {name}`".
 
 **Interrupted task (the most common case after an interrupted session):** a task is checked off only after
@@ -135,7 +146,7 @@ the commit (`/regent:apply` 4c), so for the first unchecked task check two state
 ## Step 3.8: Spec/code divergence (only `/regent:status --drift`)
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/scripts/sdd-check.sh stale      # commits touching files of archived changes, absent from every tasks.md
+regent-sdd-check stale      # commits touching files of archived changes, absent from every tasks.md
 ```
 Each WARN is code changed outside your SDD cycle — a hotfix without follow-up, a manual fix
 or a colleague's work outside the SDD cycle (a change made through SDD also shows up in `ai/changes/`). Your domain main spec
@@ -170,7 +181,3 @@ Based on the project state:
 1. [suggestion — e.g. "user-registration has 1 pending task → /regent:apply"]
 2. [suggestion — e.g. "ai/docs/patterns/testing-patterns.md empty → fill it in"]
 ```
-
----
-
-Timeline: 1-2 minutes

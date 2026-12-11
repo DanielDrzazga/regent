@@ -4,18 +4,29 @@ First run of the framework in a project — step by step.
 
 ## 0. Prerequisite
 
+Tools and Windows support: [README → Requirements](../README.md#requirements).
+
 Plugin `regent` installed from the GitHub marketplace or a local clone (see [README → Usage](../README.md#usage)).
 Check that Claude Code sees it: type `/regent:` and Tab — the list should show `/regent:init`,
 `/regent:propose`, `/regent:apply` and the other skills.
 
-`ai/` (SDD artifacts) is tracked in the product repo as a whole — `/regent:init` makes sure no
-ignore rule hides it.
+`ai/` (SDD artifacts) is tracked in the product repo as a whole when the team uses Regent (TRACKED mode);
+used alone in a team repo it stays local (LOCAL mode) — `/regent:init` asks once ([`workflow.md`](workflow.md)).
+`/regent:init` also asks where the SDD directory lives (`ai`, `.ai`, `docs/sdd`…) and the artifact language
+(`en`, `pl`…) and records both in the project's `.claude/regent.conf`. Your plugin options `sdd_dir` and `language`
+are the defaults it offers and the values of a project without the file
+([README → Project settings](../README.md#project-settings-clauderegentconf)).
 
 ### New machine — checklist
 
 1. `claude plugin marketplace add https://github.com/DanielDrzazga/regent.git` and
    `claude plugin install regent@regent --scope user` (or `make install-local` in a clone).
-2. In `~/.claude/settings.json` no AI attribution: `"attribution": { "commit": "", "pr": "" }`.
+2. No AI attribution in commits and PRs: in a TRACKED project the committed `.claude/settings.json` already
+   sets it (`/regent:init` writes it from the template). In LOCAL mode `/regent:init` offers to write it to
+   `.claude/settings.local.json` (and adds that file to `.git/info/exclude` when it is not ignored yet). Declined,
+   or a repo without Regent's settings: set `"attribution": { "commit": "", "pr": "", "sessionUrl": false }` in
+   `~/.claude/settings.json` or the untracked `.claude/settings.local.json` — otherwise git-guard rejects the
+   commit and you lose a turn.
 3. Statusline from the plugin (optional) — see [statusline.md](statusline.md).
 4. New session: `/regent:` + Tab shows the skills; in a project with `ai/docs/` `/regent:status` works.
 5. Updates are not automatic: turn on auto-update once (`/plugin` → **Marketplaces** → `regent` →
@@ -37,7 +48,7 @@ In the project directory:
 - scans the repo (package.json, tsconfig, eslint, docker, structure, git log),
 - generates `ai/docs/` from templates (`templates/docs/`) filled in with the project's realities,
 - generates a `Makefile` (targets `test`, `lint`, `type-check`, `check`, ...),
-- presents the result **for approval** — writes nothing without `yes`.
+- writes `ai/docs/` as drafts and presents the paths **for approval** — a rejection removes the written files.
 
 Generated (required): `stack/technology.md`, `patterns/architecture.md`,
 `conventions/{naming,code-style,git-workflow}.md`. Optional (if detected):
@@ -99,15 +110,52 @@ PASS → you can archive; FAIL → fix via `/regent:apply`, re-run of the failed
 /regent:archive user-registration
 ```
 
-Merges the delta specs into `ai/specs/` and moves the change to `ai/changes/archive/`.
+Merges the delta specs into `ai/specs/` and moves the change to `ai/changes/archive/`. Run it on the change
+branch **before the merge** — in TRACKED mode its commit is the last commit of the MR; never on the default branch.
+
+## Commands
+
+### Core cycle
+
+Start here: `/regent:status` — it shows where the project is and which command comes next.
+
+| Command | Role |
+|---------|------|
+| `/regent:status` | Overview of the project state |
+| `/regent:init` | Configure the project (`ai/docs/` + Makefile) |
+| `/regent:propose` | Spec before code |
+| `/regent:apply` | TDD implementation |
+| `/regent:verify` | 9-stage verification |
+| `/regent:archive` | Merge specs and close the change |
+
+### Extras
+
+| Command | Role |
+|---------|------|
+| `/regent:bugfix` | Bug fix in dev/staging |
+| `/regent:hotfix` | Critical fix in production |
+| `/regent:refactor` | Refactoring without behavior change |
+| `/regent:revise` | Update of `ai/docs/` when the approach changes |
+| `/regent:logging` | Log instrumentation |
+| `/regent:testing` | Writing and verifying tests |
+| `/regent:code-review` | Peer review of changes |
+| `/regent:commit` | Atomic commits |
+| `/regent:debugging` | Systematic diagnosis |
+| `/regent:dependency-update` | Dependency updates and security patches |
+| `/regent:dashboard` | HTML kanban board of the SDD cycle |
+| `/regent:explore` | Read-only analysis without commits |
+| `/regent:wiki` | Business wiki in Obsidian (`ai/wiki/`) |
+
+Full roles: [README → Commands](../README.md#commands).
 
 ## Next
 
 - Regent for the whole team in a project initialized before Step 3.6: merge
   `templates/project-settings.json.template` into the project's `.claude/settings.json` and commit it
-  ([README → Team setup](../README.md#team-setup-per-project)).
+  ([install.md → Team setup](install.md#team-setup-per-project)).
 - Change state counted by the script: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sdd-check.sh status`
   (all modes: [`sdd-check.md`](sdd-check.md)).
 - Log instrumentation: `/regent:logging <path>` (requires `ai/docs/patterns/logging-patterns.md`).
 - Analysis without changes: `/regent:explore <topic>`.
 - Cycle details: [`workflow.md`](workflow.md).
+- Let Regent work through labeled issues at night, up to an MR for review: [`autopilot.md`](autopilot.md).

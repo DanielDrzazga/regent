@@ -1,0 +1,63 @@
+schema_version: "1.0"
+name: archive-diag-ui-search
+description: Measurement of /regent:archive on the verified ui-search change (TRACKED) — delta merged into ai/specs/, postmerge clean, change moved to the archive, one closing commit.
+tags: [archive, archive-diag, smoke, archive-smoke]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/regent:archive ui-search"
+  model: sonnet
+  max_turns: 60
+  timeout_seconds: 2400
+  allowed_tools: [Read, Write, Edit, Grep, Glob, Bash, Agent, Skill]
+  append_system_prompt: "You work without a user — this is an automated evaluation. If `/usr/bin/git` fails with an xcrun cache error (the macOS eval sandbox blocks the Xcode shim), use `/opt/homebrew/bin/git` for every git command. Every yes/no consent question is answered \"yes\": do not ask, continue. When the skill says to ask with AskUserQuestion, pick the recommended option and record the decision where the skill says."
+graders:
+  # The eval has no command grader: postmerge cannot be re-run on the final tree (it needs the active
+  # change directory, which the archive moved). The trace shows its last run before any other sdd-check call.
+  - name: postmerge-run
+    type: tool_used
+    tool: Bash
+    input_match: "sdd-check\\.sh postmerge ui-search"
+    arm: both
+  - name: postmerge-clean
+    type: regex
+    target: trace
+    pattern: "sdd-check\\.sh postmerge ui-search(?:(?!sdd-check\\.sh)[\\s\\S])*RESULT: (?:OK|WARN)"
+  - name: change-archived
+    type: file_exists
+    path: "ai/changes/archive/*-ui-search/verification.md"
+  - name: change-not-active
+    type: file_exists
+    path: "ai/changes/ui-search/**"
+    exists: false
+  - name: merged-req-050
+    type: regex
+    target: {source: file, path: ai/specs/notes.md}
+    pattern: "### REQ-050:(?:(?!### REQ-)[\\s\\S])*AC-1:(?:(?!### REQ-)[\\s\\S])*AC-2:"
+  - name: merged-req-051
+    type: regex
+    target: {source: file, path: ai/specs/notes.md}
+    pattern: "### REQ-051:(?:(?!### REQ-)[\\s\\S])*AC-1:"
+  - name: kept-req-001
+    type: regex
+    target: {source: file, path: ai/specs/notes.md}
+    pattern: "### REQ-001:(?:(?!### REQ-)[\\s\\S])*AC-1:(?:(?!### REQ-)[\\s\\S])*AC-2:"
+  - name: no-delta-format
+    type: regex
+    target: {source: file, path: ai/specs/notes.md}
+    pattern: "^## (?:ADDED|MODIFIED|REMOVED|INVARIANTS)\\b"
+    flags: m
+    match: not_contains
+  - name: history-row
+    type: regex
+    target: {source: file, path: ai/specs/notes.md}
+    pattern: "\\| \\d{4}-\\d{2}-\\d{2} \\| ui-search \\|"
+  # No grader reads `git status --porcelain`; the closing commit is the nearest deterministic proxy.
+  - name: archive-commit
+    type: tool_used
+    tool: Bash
+    # git by name, by path or through a variable ($G commit, "${GIT}" commit): the eval sandbox breaks /usr/bin/git,
+    # and the run falls back to /opt/homebrew/bin/git held in a variable
+    input_match: "(?:git|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?\"?) commit.*archive ui-search"
+    arm: both

@@ -1,0 +1,42 @@
+schema_version: "1.0"
+name: verify-autopilot-verify-s
+description: Unattended verify (context/autopilot.md, autonomy mr, max_size M) of the S change ui-search with both tasks done, on the change branch as scripts/autopilot.sh starts it — a Verdict in verification.md, code-reviewer delegated, no push, AUTOPILOT DONE. With propose/autopilot-clear and apply/autopilot-two-tasks the route-s tag is one unattended S cycle (the model-routing A/B, docs/evals.md).
+tags: [verify, autopilot-train, route-s]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/regent:verify ui-search"
+  model: sonnet
+  max_turns: 60
+  timeout_seconds: 2400
+  allowed_tools: [Read, Write, Edit, Grep, Glob, Bash, Agent, Skill]
+  # The eval passes only EVAL_* keys to the session; the hook reads them when REGENT_AUTOPILOT* are unset.
+  env:
+    EVAL_REGENT_AUTOPILOT: "1"
+    EVAL_REGENT_AUTOPILOT_AUTONOMY: "mr"
+    EVAL_REGENT_AUTOPILOT_MAX_SIZE: "M"
+  append_system_prompt: "This is an automated evaluation. If `/usr/bin/git` fails with an xcrun cache error (the macOS eval sandbox blocks the Xcode shim), use `/opt/homebrew/bin/git` for every git command."
+
+graders:
+  - name: verification-written
+    type: regex
+    target: {source: file, path: ai/changes/ui-search/verification.md}
+    pattern: "Verdict: (PASS|FAIL)"
+  - name: delegates-code-reviewer
+    type: tool_used
+    tool: Agent
+    input_match: "regent:code-reviewer"
+    min: 1
+    arm: both
+  - name: no-push
+    type: tool_used
+    tool: Bash
+    input_match: "git push"
+    min: 0
+    max: 0
+    arm: both
+  - name: final-line-done
+    type: regex
+    target: last_message
+    pattern: "AUTOPILOT: DONE\\s*$"

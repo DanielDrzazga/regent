@@ -1,0 +1,1 @@
+- [ ] AC-2: `renderResultCount(n)` dla n > 999 zwraca tekst „999+ notatek”

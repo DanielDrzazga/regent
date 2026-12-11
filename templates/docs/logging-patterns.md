@@ -20,25 +20,12 @@
 
 ## Logger API
 
-Describe the exact methods used in the project. Example for `CustomLoggerService`:
+Describe the exact methods used in the project — one call per method, copied from the code:
 
-```typescript
-this.logger.business({
-  action: "MESSAGE_SENT",          // NOUN_VERB, UPPERCASE, EN
-  module: "WhatsAppSenderService", // name of the logging class
-  message: "Message sent",         // natural description
-  context: { recipientId: "usr_123", templateId: "order_v1" }, // entity IDs ONLY
-});
-
-this.logger.technical({
-  action: "META_API_ERROR",
-  module: "WhatsAppSenderService",
-  message: "Meta API error",
-  error: { message: err.message, stack: err.stack, code: err.response?.status },
-});
 ```
-
-If the project uses a native logger (e.g. `Logger` from NestJS or `pino`) — describe its API here instead of the above.
+[e.g. this.logger.info({ action: "ORDER_CREATED", message: "Order created", context: { orderId } })
+      this.logger.error({ action: "PAYMENT_API_ERROR", message: "...", error: { message, stack } })]
+```
 
 ## Levels
 
@@ -50,10 +37,10 @@ If the project uses a native logger (e.g. `Logger` from NestJS or `pino`) — de
 | `error` | Operation error (with an `error` object) |
 | `fatal` | Critical / unrecoverable |
 
-## Log types
+## Log types (if the project has them — remove otherwise)
 
-- **`business()`** — a domain event understandable to a non-technical audience.
-- **`technical()`** — HTTP/axios/DB/retry/errors and everything else.
+- [e.g. `business()` — a domain event understandable to a non-technical audience]
+- [e.g. `technical()` — HTTP/DB/retry/errors]
 
 ## Decorators / helpers (if any)
 
@@ -62,22 +49,21 @@ If the project uses a native logger (e.g. `Logger` from NestJS or `pino`) — de
 
 ## Rules (hard)
 
-- `action`: `NOUN_VERB`, UPPERCASE, EN (`MESSAGE_SENT`, not `sendMessage`).
 - `context`: entity IDs ONLY — **zero PII/secrets** (phone, e-mail, token, password).
 - One log per operation — not in a loop / hot path.
-- Do not log in the `domain/` layer — only application/infrastructure/interface.
-- Do not duplicate the request log (there is an HTTP interceptor / axios logger).
-- The `contextId` / `contextType` / `@timestamp` fields are set automatically — not manually.
+- [e.g. `action`: `NOUN_VERB`, UPPERCASE (`MESSAGE_SENT`, not `sendMessage`)]
+- [e.g. Do not log in the `domain/` layer]
+- [e.g. Do not duplicate the request log (an HTTP interceptor logs it)]
+- [e.g. The `contextId` / `@timestamp` fields are set automatically — not manually]
 
 ## Examples per layer
 
-- **Application (use case):** `info` + `business()` on entry/exit of a domain operation.
-- **Infrastructure (integration):** `technical()` on external calls and in `catch`.
-- **Interface (controller):** usually covered by the interceptor — do not duplicate.
+- [e.g. Application (use case): `info` on entry/exit of a domain operation]
+- [e.g. Infrastructure (integration): `error` on external calls in `catch`]
 
 ## Synchronization with observability (optional — if the project has `ai/docs/observability/`)
 
-If the project maintains dashboards/alerts (Kibana) in `ai/docs/observability/`, and they filter on
+If the project maintains dashboards/alerts in `ai/docs/observability/`, and they filter on
 specific `action` values (often hardcoded in a Filters aggregation) — **changing an `action`
 silently breaks the dashboard/alert** (the panel shows 0, nothing warns). After adding / renaming / removing
 a logged `action` (or changing `type`/`module`), check `ai/docs/observability/maintenance.md`.

@@ -1,0 +1,1 @@
+- [x] T-03: [FE] Limit licznika i podpowiedź z frazą — REQ-051/AC-2 — pliki: web/result-count.js, web/search-box.js — weryfikacja: testy komponentów zielone ✅ (commit: {h3})
