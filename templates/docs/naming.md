@@ -15,9 +15,9 @@
 
 | Element | Convention | Example |
 |---------|------------|---------|
-| Classes / types | PascalCase | `UserRepository` |
-| Variables / functions | camelCase | `findByEmail` |
-| Constants | UPPER_SNAKE_CASE | `MAX_RETRY_COUNT` |
+| Classes / types | [e.g. PascalCase] | [e.g. `UserRepository`] |
+| Variables / functions | [e.g. camelCase] | [e.g. `findByEmail`] |
+| Constants | [e.g. UPPER_SNAKE_CASE] | [e.g. `MAX_RETRY_COUNT`] |
 | Interfaces | [e.g. PascalCase without `I`] | `UserRepository` |
 | Enums | [PascalCase + values] | `OrderStatus.Pending` |
 
@@ -31,33 +31,29 @@
 
 | Role | Scheme | Example |
 |------|--------|---------|
-| Entity (domain) | `{Name}` (singular) | `Order` |
-| Value Object | `{Concept}` | `Money`, `EmailAddress` |
-| Domain Event | `{VerbPastTense}{Context}Event` | `OrderCreatedEvent` |
-| Exception | `{Description}Exception` | `OrderNotFoundException` |
-| Repository (interface) | `{Name}Repository` | `OrderRepository` |
-| Application Service | `{Action/Module}Service` | `CreateOrderService` |
-| Controller | `{Context}Controller` | `OrderController` |
-| Adapter | `{Service}Adapter` | `PaymentGatewayAdapter` |
-| Mapper / Builder | `{Name}Mapper` / `{Name}Builder` | `OrderMapper`, `OrderBuilder` |
+| [e.g. Entity] | [e.g. `{Name}` (singular)] | [e.g. `Order`] |
+| [e.g. Domain event] | [e.g. `{Noun}{VerbPastTense}Event`] | [e.g. `OrderCreatedEvent`] |
+| [e.g. Exception] | [e.g. `{Description}Exception`] | [e.g. `OrderNotFoundException`] |
+| [e.g. Repository] | [e.g. `{Name}Repository`] | [e.g. `OrderRepository`] |
+| [e.g. Service / Controller / Adapter] | [scheme] | [example] |
 
 ## Database
 
 | Type | Convention | Example |
 |------|------------|---------|
-| Tables | snake_case, plural | `order_items` |
-| Columns | snake_case | `created_at`, `user_id` |
-| Indexes | `idx_{table}_{columns}` | `idx_orders_user_id` |
+| Tables | [e.g. snake_case, plural] | [e.g. `order_items`] |
+| Columns | [e.g. snake_case] | [e.g. `created_at`] |
+| Indexes | [e.g. `idx_{table}_{columns}`] | [e.g. `idx_orders_user_id`] |
 
 ## API
 
 | Type | Convention | Example |
 |------|------------|---------|
-| Endpoints | kebab-case, REST | `/order-items/:id` |
+| Endpoints | [e.g. kebab-case, REST] | [e.g. `/order-items/:id`] |
 | Path params | [e.g. camelCase / UPPER_SNAKE] | `:orderId` |
-| Query params | camelCase | `?pageSize=20` |
-| Body fields | camelCase | `{ "templateName": "..." }` |
+| Query params | [e.g. camelCase] | [e.g. `?pageSize=20`] |
+| Body fields | [e.g. camelCase] | [e.g. `{ "templateName": "..." }`] |
 
 ## Log `action`
 
-`NOUN_VERB`, UPPERCASE, EN (`MESSAGE_SENT`) — see `logging-patterns.md`.
+[e.g. `NOUN_VERB`, UPPERCASE (`MESSAGE_SENT`)] — only if the project's logger uses an event name; see `logging-patterns.md`.

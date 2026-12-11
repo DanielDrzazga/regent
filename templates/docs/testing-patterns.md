@@ -6,39 +6,36 @@
 
 | Type | Target | Focus |
 |------|--------|-------|
-| Unit | ≥80% coverage | Business logic, validation, utility |
-| Component (UI) | Key components | Render + interaction + behavior (if the project has a frontend) |
-| Integration | Key flows | API endpoints, DB operations |
-| E2E | Critical paths | Full API and/or browser scenarios |
+| Unit | [e.g. ≥80% coverage] | [e.g. business logic, validation] |
+| Component (UI) | [e.g. key components] | [e.g. render + interaction — remove without a frontend] |
+| Integration | [e.g. key flows] | [e.g. API endpoints, DB operations] |
+| E2E | [e.g. critical paths] | [e.g. full API and/or browser scenarios] |
 
 ## Structure
 
 ```
+[directory tree — e.g.
 tests/
-├── helpers/
-│   ├── factories/   # createTestUser(), createTestOrder()
-│   ├── mocks/       # mockUserRepository(), mockPaymentGateway()
-│   ├── builders/    # UserBuilder.withEmail('x').build()
-│   └── setup/       # setupTestDb(), createTestApp()
+├── helpers/   # factories, mocks, builders, setup
 ├── unit/
 ├── integration/
 └── e2e/
-# + tests/component/ or *.test.tsx colocated with the component — per the project convention
+]
 ```
 
 ## Mocks-first
 
 - Mock external dependencies; **NEVER** duplicate production code in tests.
-- Share mocks/factories from `tests/helpers/` — no inline mocks (DRY).
-- Integration/E2E: real DB (testcontainers / test DB), mock ONLY external APIs.
+- Share mocks/factories from [e.g. `tests/helpers/`] — no inline mocks (DRY).
+- Integration/E2E: [e.g. real DB (testcontainers / test DB)], mock ONLY external APIs.
 
 ## Rules
 
 - **Behavior, not implementation** — test WHAT, not HOW.
 - **Arrange-Act-Assert**.
-- Descriptive names: `should_return_error_when_email_is_invalid`.
+- Descriptive names: [e.g. `should_return_error_when_email_is_invalid`].
 - One test = one scenario; no flaky tests.
-- Durations: unit < 100ms, integration < 1s, e2e < 5s.
+- Durations: [e.g. unit < 100ms, integration < 1s, e2e < 5s].
 - Every AC has a test; edge cases and error paths covered.
 
 ## UI tests (if the project has a frontend — remove in backend-only)

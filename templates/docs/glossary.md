@@ -4,7 +4,7 @@
 > A term, its meaning here, and the synonyms we avoid.
 >
 > **What is not here:** implementation decisions, class and file names, architecture description,
-> working notes. Those belong in `ai/docs/patterns/`, `design.md` and `ai/docs/adr/`.
+> working notes. Those belong in `ai/docs/patterns/` and `design.md`.
 > The file must stay readable when all the code gets rewritten.
 >
 > **When to add:** when the meaning of a term gets settled in a conversation, or it comes to light

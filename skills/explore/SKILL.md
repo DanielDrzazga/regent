@@ -2,7 +2,8 @@
 description: Read-only analysis — investigate a topic, compare options, no files and no commits
 disable-model-invocation: true
 argument-hint: <topic> | --discovery <initiative>
-allowed-tools: Task, Read, Grep, Glob, AskUserQuestion, SendMessage, Bash(git log:*), Bash(git diff:*), Bash(git show:*), Bash(ls:*)
+allowed-tools: Agent, Read, Grep, Glob, AskUserQuestion, SendMessage, Bash(git log:*), Bash(git diff:*), Bash(git show:*), Bash(ls:*)
+disallowed-tools: Write, Edit, NotebookEdit
 ---
 
 # /regent:explore — Investigate a topic without committing
@@ -24,13 +25,15 @@ Example:
 
 ## Agent (delegation — REQUIRED)
 
-Delegate the analysis to the `regent:architect` subagent (model: opus, launch it with the Task tool) —
-it is the strongest reasoner and the owner of repo analysis (as in `/regent:init`). The quality of exploration
-depends on the model, so don't run it "in place" in the main session.
+Delegate the analysis to the `regent:architect` subagent (Agent tool), not "in place" in the main session. **Code
+analysis** → **with `model: sonnet`** — the call's model overrides the agent's default (as in `/regent:init`): reading
+code is not deep design. Decision types (comparison, impact, research, discovery) → the agent's default (opus).
 
 ❗ **Read-only** mode: the subagent does NOT create files or commits — it only analyzes and reports.
 The delegating prompt **names no paths to write** (`regent:architect` writes only the paths a prompt
-names), and this command's `allowed-tools` enforces read-only in the main session too.
+names). In the main session `disallowed-tools` removes Write, Edit and NotebookEdit while this command runs —
+until the user's next message; `allowed-tools` only pre-approves tools and restricts nothing. Bash stays
+callable (git log/diff/show, ls), so writing nothing beyond that is this command's rule, not enforced.
 
 ---
 
@@ -77,11 +80,19 @@ A new product or a large initiative — what are we building and in which change
 
 ---
 
-## Output format
+## Output format (by exploration type)
 
+**Code analysis** — findings only, no Verdict and no Input to `/regent:propose`:
 ```markdown
 ## Explore: [topic]
+### Findings
+[flow, modules, responsibilities — file:line]
+### Open points: [what the code does not answer — or "none"]
+```
 
+**Option comparison, impact analysis, research** — findings plus a decision:
+```markdown
+## Explore: [topic]
 ### Findings
 [What was discovered]
 
@@ -202,10 +213,4 @@ Order: [why this one — max 3 points]
 
 ## IMPORTANT
 
-- **Read-only mode** — the analysis ends with a report in the conversation; files and commits are created
-  only in `/regent:propose` (this is a guardrail: `allowed-tools` does not include Write/Edit)
-- The only action outside the conversation — exporting candidates to the tracker in `--discovery` — happens
-  outside the repo and with the user's consent
 - Exploration is safe and reversible
-
-Timeline: 5-30 minutes

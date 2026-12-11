@@ -1,0 +1,155 @@
+# Regent autopilot — copy to ai/autopilot.conf and commit it (no secrets here). ai/ is the SDD directory: dir in
+# .claude/regent.conf (else the sdd_dir plugin option, else ai) — with dir = docs/sdd the file is docs/sdd/autopilot.conf.
+# Lines `key = value`; `#` starts a comment (at the line start or after a space). An unknown key, a malformed
+# line or a value outside its set stops `autopilot.sh doctor` and `autopilot.sh tick` with exit 2.
+# The values below are the defaults: a key left out of ai/autopilot.conf takes the value it has here.
+# Secrets live in ~/.config/regent/autopilot.env (mode 600): REGENT_TRACKER_TOKEN, REGENT_TRELLO_KEY (Trello only),
+# REGENT_JIRA_EMAIL (Jira Cloud only: the account that owns the API token), CLAUDE_CODE_OAUTH_TOKEN (headless machine
+# only), REGENT_REPORT_WEBHOOK (report = webhook only). Documentation: docs/autopilot.md.
+
+enabled = false                 # master switch; false → tick exits 11
+autonomy = spec                 # spec | mr — spec: stop at a Draft proposal for a person; mr: the whole cycle to the MR
+mode = live                     # live | shadow — shadow: each tick only logs what it would do (tick --shadow: one tick)
+
+tracker = gitlab                # github | gitlab | trello | jira
+tracker.host =                  # gitlab, e.g. git.example.com · jira: the site, acme.atlassian.net or jira.example.com[:port][/context];
+                                # github.com / api.trello.com are fixed
+tracker.project =               # github: owner/repo · gitlab: path (group/name) or id · trello: board id · jira: project key (PROJ)
+jira.api = cloud                # jira only: cloud (Jira Cloud, REST v3, REGENT_JIRA_EMAIL + API token) | dc (Data Center /
+                                # Server, REST v2, a personal access token)
+jira.issue_type = Task          # jira only: the issue type of the issues autopilot creates (report, split children, stale chore)
+github.project =                # github only: the project (v2) whose Status field follows the task — orgs/<org>/<number>,
+                                # users/<user>/<number> or its URL; empty → the status.* keys are not used on github
+github.status_field = Status    # github only: the name of that project's single-select field
+# The task's status for people (Trello: the card's list; Jira: the issue's status, by a transition; GitLab: the board
+# column label, never created, e.g. workflow::doing; GitHub: an option of the github.status_field of github.project —
+# the default Todo / In Progress / Done has no review or parked option). A comma list of candidates, each an id or a
+# name (case-insensitive); the first one the tracker has wins; none
+# there → a WARN, labels only; off or empty → labels only. The regent-* labels stay the runner's state either way.
+status.todo =                   # where autopilot creates tasks — trello: the list (empty → the board's first open list);
+                                # gitlab: a label of the new issue; github: the new issue joins the project with this
+                                # option; jira: ignored (a new issue starts in its workflow's initial status)
+status.working = Doing,In Progress  # when a task gets regent-working
+status.review = Review,In Review,Code Review  # … regent-spec-review or regent-review
+status.parked = Blocked,On Hold # … regent-needs-human or regent-failed
+label = regent                  # the opt-in label a person sets on an issue
+allowed_authors =               # logins, comma-separated (e.g. alice,bob; jira: accountIds on cloud, user names on dc);
+                                # empty → doctor refuses on github/gitlab/jira
+priority = priority:high,priority:medium,priority:low   # candidates, highest first: a label or a native value
+                                # (jira: the priority's name, e.g. Highest,High,Medium,Low,Lowest), case-insensitive;
+                                # the first one the issue matches is its rank; none → after them
+commands = on                   # on | off — /regent commands in comments of opted-in issues
+comments.retry = every          # every | first | off — the comment of a step that did not advance and will be retried:
+                                # every attempt, the first attempt only, or none (ticks.log keeps every outcome)
+
+schedule.window = 22:00-07:00   # local time HH:MM-HH:MM; may cross midnight; equal start and end = the whole day
+schedule.days = mon,tue,wed,thu,fri,sat,sun   # the day a window starts on (a 02:00 tick belongs to the day before)
+schedule.outside = off          # off | reduced — what happens outside the window ("24 h" = reduced)
+report = file                   # file | tracker | webhook — the morning report after each window (always a file; tracker: a comment
+                                # on the issue "Regent autopilot report"; webhook: REGENT_REPORT_WEBHOOK in the env file)
+
+limits.five_hour_stop = 85              # % used at which no new step starts, inside the window (1–100)
+limits.five_hour_stop_outside = 40      # the same outside the window (leaves the rest to the person)
+limits.weekly_stop = 80                 # % of the weekly limit used at which no new step starts (1–100)
+limits.snapshot_max_age = 900           # seconds a rate-limit snapshot counts as exact
+limits.expire = off                     # off | fit | step — the last minutes before the five-hour reset: fit = estimate
+                                        # × 1.0 instead of × 1.3; step = also one step per reset past five_hour_stop
+                                        # (window phase, tick only); no budget below is ever passed
+limits.expire_minutes = 30              # the minutes before five_hour.resets_at that count as expiring (1–120)
+budget.five_hour_usd = 15               # ledger ceiling per rolling 5 h, API-equivalent USD (every project's spend)
+budget.weekly_usd = 150                 # ledger ceiling per rolling 7 days; REGENT_BUDGET_FIVE_HOUR_USD /
+                                        # REGENT_BUDGET_WEEKLY_USD in the env file replace both for every project
+budget.per_task_usd = 25                # circuit breaker for one issue
+budget.per_step_usd = 8                 # --max-budget-usd of a session (lower when less is left of per_task or limits)
+# the fallback estimates of a step (USD; apply: per task) until a project has 3 runs of that command and size —
+# `autopilot.sh estimates` suggests new values (docs/autopilot.md#calibrating-the-estimates)
+estimate.propose.S = 2.00
+estimate.propose.M = 4.00
+estimate.propose.L = 8.00
+estimate.apply.S = 1.50
+estimate.apply.M = 1.50
+estimate.apply.L = 1.50
+estimate.verify.S = 2.00
+estimate.verify.M = 3.00
+estimate.verify.L = 5.00
+
+max_size = M                    # S | M | L — a larger proposal is parked for a person
+# change type per issue (docs/autopilot.md#per-issue): a type outside allowed_types is never started
+allowed_types = bugfix,feature,refactor   # comma list of bugfix | feature | refactor
+# type.<type>: candidates, comma-separated, that make an issue this type — a label, or a native value: jira the issue
+# type's name (Bug), github the issue type (an organization's), gitlab issue_type (incident); trello labels only;
+# case-insensitive. The first type (in the order of these lines) the issue matches wins; none → feature
+type.bugfix = bug               # e.g. jira: bug (also the Bug issue type) · gitlab: bug,incident
+type.feature =
+type.refactor = refactor
+max_size.bugfix =               # S | M | L — this type's size ceiling; empty → max_size
+max_size.feature =
+max_size.refactor =
+wip.max_open_mrs = 3            # no new issue starts above it
+attempts.max = 2                # per step; then the issue is parked
+base_branch =                   # empty → the remote's default branch
+branch_prefix = regent/         # every autopilot branch starts with it
+setup_cmd =                     # run once in a new worktree, e.g. npm ci
+permission_mode = dontAsk       # manual | acceptEdits | plan | auto | dontAsk | bypassPermissions
+allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*)
+# never written by a session (a hook blocks the write, the runner's diff check parks the step): comma-separated
+# globs from the worktree root — ** any depth, * within one segment, a glob without / matches the file name anywhere;
+# left out, the ai/ of the default below is the SDD directory
+protected_paths = .gitlab-ci.yml,.github/**,Dockerfile*,docker-compose*.yml,.env*,.claude/**,ai/autopilot.conf,ai/docs/**,**/migrations/**
+# park rules — checked by the runner, not left to the model (docs/autopilot.md#park-rules)
+dependencies = park             # park | allow — a changed dependency in a manifest parks the change after apply
+# the manifests (globs as in protected_paths); package.json counts only its *dependencies objects; lock files never
+dependency_manifests = package.json,requirements*.txt,pyproject.toml,go.mod,pom.xml,build.gradle*,Cargo.toml,composer.json,Gemfile
+db_tasks = park                 # park | allow — an open [DB] task waits for regent-approved before apply
+scope = park                    # park | warn — files outside design.md's Affected Files (warn: a line in the MR)
+security_stage = required       # required | conditional — a PASS counts only with the security stage run
+denials = park                  # park | warn — denied tool calls in a step that advanced and ended DONE
+# triage (docs/autopilot.md#triage): a cheap read-only session per new issue — size, type, areas, open questions
+triage = leftover               # off | leftover | always — leftover: only a remainder too small for any cycle step
+triage.model = haiku            # the model of the triage session
+triage.budget_usd = 0.40        # --max-budget-usd of one triage session
+# bot account and isolation (docs/autopilot.md#bot-account, #isolation)
+git.push_url =                  # empty → the worktree's origin; else a URL the bot's credential helper serves (no password)
+# never read or edited by a session (Read/Edit deny rules, also enforced by the Bash sandbox): ~/… home, /… absolute,
+# else relative to the worktree (gitignore globs)
+isolation.deny_read = ~/.ssh/**,~/.aws/**,~/.config/gcloud/**,~/.kube/**,~/.npmrc,~/.docker/**,~/.git-credentials,~/.netrc,~/.config/gh/**,~/.config/glab-cli/**,**/.env*
+isolation.network = registry.npmjs.org   # hosts the Bash sandbox may reach (host, *.domain, host:port); empty → none
+test_env_file =                 # copied into a new worktree as .env.test (a path outside the repo; ~/ allowed)
+# review and CI feedback on autopilot's own MRs (docs/autopilot.md#review-and-ci-feedback)
+rework = label                  # off | label | auto — label: a person adds regent-rework; auto: new unresolved review
+                                # comments of an allowed author, or a failed pipeline, start a rework round by themselves
+rework.max_rounds = 3           # rework rounds per issue; then regent-needs-human
+rework.comments = threads       # threads | all — all (GitHub): also review summaries and PR conversation comments
+# staying current with the base branch (docs/autopilot.md#staying-current)
+sync_base = merge               # off | merge — merge origin/<base> into the branch before every step, and into a
+                                # branch in review whose MR is not mergeable (a merge, never a rebase)
+conflicts = park                # park | session — a merge conflict: regent-needs-human with the files, or one
+                                # session (the apply write profile) resolves it, then verify
+archive = off                   # off | mr — after autopilot's MR is merged: /regent:archive in a session on a branch
+                                # from the base and a small MR `docs: archive <change>` (docs/autopilot.md#archive-after-merge)
+# large issues (docs/autopilot.md#large-issues): a proposal above its max_size ends with a SPLIT PROPOSAL
+split = propose                 # off | propose | auto — propose: a person comments /regent approve-split; auto: the child
+                                # issues are created at once (each blocked by the one before; the issue becomes an epic)
+# idle chores (docs/autopilot.md#idle-chores): when nothing is runnable, at most one chore per tick
+idle.chores =                   # comma list of: stale (an issue listing files changed outside the cycle, no tokens),
+                                # dependency-update (/regent:dependency-update on <branch_prefix>chore-deps-<date>, an MR)
+idle.every_days = 7             # each chore at most once per this many days (per project and host)
+model =                        # empty → the skills' and agents' own models
+effort =                        # empty → the skills' and agents' own effort; else low | medium | high | xhigh | max
+# model routing (docs/autopilot.md#model-routing) — off: with every key empty the sessions run as above. A route
+# moves the main session only (subagents keep their own model:); a step key wins over a size key, both over
+# model / effort. Set one only after its A/B (docs/evals.md#model-routing-ab)
+model.S =                       # per size of the change (the size its estimate used)
+model.M =
+model.L =
+model.propose =                 # per step; a step key wins over a size key
+model.apply =                   # also a sync session (conflicts = session: the apply profile)
+model.verify =
+model.rework =
+effort.S =                      # the same seven for effort: empty or a value of claude's --effort
+effort.M =
+effort.L =
+effort.propose =
+effort.apply =
+effort.verify =
+effort.rework =

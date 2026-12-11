@@ -22,7 +22,6 @@ ai/docs/
 │   └── git-workflow.md          # branching, commits (1 line, max 100 characters)
 ├── domain/
 │   └── glossary.md              # (optional) domain glossary: terms, relations, ambiguities
-├── adr/                         # (optional, not from /regent:init) ADRs — created by architect
 └── observability/               # (hand-written, NOT from /regent:init) dashboards/alerts
 ```
 
@@ -41,21 +40,21 @@ implement UI (analogous to `logging-patterns.md` ↔ `/regent:logging`).
 ## Logging (`logging-patterns.md`)
 
 The source of truth for `/regent:logging` and the `regent:logging-engineer` agent. It describes the **existing** logger:
-the import path, the API (`business()` / `technical()` or native), the levels (`debug`→`fatal`),
-the `action` convention (`NOUN_VERB`, UPPERCASE, EN), the security rules.
+the import path, the API, the levels (`debug`→`fatal`), the security rules and — only if the project has
+them — log types, the `action` format and where logging is allowed.
 
 Hard instrumentation rules:
 
 - Only entity IDs in `context` — **zero PII/secrets**.
 - One log per operation — not in a loop / hot path.
-- Do not log in `domain/` — only application/infrastructure/interface.
+- Do not log where `logging-patterns.md` forbids it (e.g. a domain layer).
 - Do not build/extend the logger — this is instrumentation, not a `LoggerModule`.
 
 No file → `/regent:logging` asks the user (it does not guess the logger path).
 
 ## Observability (optional)
 
-If the project maintains `ai/docs/observability/` (e.g. Kibana dashboards/alerts), `action` values
+If the project maintains dashboards and alerts described in `ai/docs/observability/`, `action` values
 are often hardcoded in panel filters — so **a change of `action` silently breaks the dashboard**.
 
 The framework enforces reflection (not building dashboards):
@@ -65,5 +64,5 @@ The framework enforces reflection (not building dashboards):
 - `logging-patterns.md` — a section linking to observability.
 
 Typical content of `observability/`: `maintenance.md` (a "change in code → what to do" map),
-`kibana-dashboard.md`, `dashboard-panels.md`, `alerts/` (rule definitions). You create them manually —
+dashboard descriptions, `alerts/` (rule definitions). You create them manually —
 `/regent:init` does not generate them (they are too environment-specific: index patterns, webhooks).

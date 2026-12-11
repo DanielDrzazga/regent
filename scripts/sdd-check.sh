@@ -8,20 +8,40 @@
 #   change <name>         change structure: Status, delta, tasks, AC coverage by tasks
 #   preflight <name>      delta vs ai/specs/ (also of the default branch): REQ number collisions, MODIFIED/REMOVED of a missing REQ, AC loss
 #   postmerge <name>      after merge: main specs without delta format, AC consistent with the delta
-#   drift <name>          whether the change's files changed since verification (Commit HEAD from verification.md)
-#   diff <name> [base]    facts for review: disabled/removed tests, fewer assertions, files outside Affected Files
+#   drift <name>          whether the change's files changed since verification (Commit HEAD from verification.md); Verdict PASS with 🔴/❌ in a table row
+#   drift-key [<name>]    what the answer of drift is computed from, for a caller that caches it (dashboard.sh)
+#   overlap               active changes that touch the same thing: a path of "Affected Files", a REQ or INV of a domain
+#   diff <name> [base]    facts for review: disabled/removed tests, fewer assertions, files outside Affected Files;
+#                         after merges of the base branch only the files the branch itself changed
 #   next-req              next free REQ number (ai/specs/, active changes, archive, other branches)
 #   renumber <name> <REQ> [new-REQ]  renumber an ADDED REQ in the change's files (default: to next-req)
-#   status                one line per active change: Status, tasks, verification
+#   status                Regent version, SDD directory and artifact language of the project, a WARN for unaccepted init drafts, then one line per active change: Status, tasks, verification
 #   index                 requirements index: "domain: REQ-NNN title (AC: n)" — map of ai/specs/
-#   stale                 files of archived changes touched later outside the SDD cycle
+#   tasks <name>          the task records of tasks.md, one per line: state (TODO|DONE|BADBOX|NOBOX) <TAB> ID <TAB> group <TAB> text
+#   stale                 files of archived changes touched later outside the SDD cycle ("WARN  <archive dir>: …")
 #
+# ai/ above = the SDD directory: dir of .claude/regent.conf, else the sdd_dir plugin option, else ai.
 # Output: lines "ERROR|WARN|INFO <file>[:<line>] <text>" + "RESULT: OK|WARN|ERROR (...)".
 # Exit code: 0 = no ERROR, 1 = ERROR present, 2 = wrong usage.
 
 set -u
 LC_ALL=C
 export LC_ALL
+
+# .claude/regent.conf (written by /regent:init) — lib/regent-conf.sh, read from the working tree in both modes (LOCAL: the
+# file is never in git). Sourced relative to this script, not the working directory. SD: the SDD directory (dir,
+# default ai) — every path below starts with it; exported for the awk programs (ENVIRON["SD"]).
+case "$0" in */*) _here=${0%/*} ;; *) _here=. ;; esac
+CONF_LIB="$_here/lib/regent-conf.sh"
+if [ -f "$CONF_LIB" ]; then
+  # shellcheck source=lib/regent-conf.sh
+  . "$CONF_LIB"
+else
+  conf_value() { return 0; }   # status reports the missing library as an ERROR
+  conf_dir() { echo ai; }
+fi
+SD=$(conf_dir 2>/dev/null)
+export SD
 
 errors=0
 warnings=0
@@ -48,7 +68,7 @@ finish() {
   exit 1
 }
 
-usage() { sed -n '2,20p' "$0" | sed -E 's/^# ?//'; exit 2; }
+usage() { sed -n '2,25p' "$0" | sed -E 's/^# ?//'; exit 2; }
 
 # --- Spec parser -----------------------------------------------------------------------------
 # Emits TSV records: role, file, line, kind, section, REQ, value.
@@ -56,6 +76,7 @@ usage() { sed -n '2,20p' "$0" | sed -E 's/^# ?//'; exit 2; }
 # Skips code blocks and HTML comments — template instructions are not content.
 # Markers: English (**Removed AC:**, **Was:**, **Reason:**, "(unchanged)") and, for artifacts written
 # before the translation, the legacy Polish ones (the second alternative in each regex below).
+# Legacy Polish markers (since 1.0.0): may be removed in 1.2.0 or later — docs/roadmap.md.
 PARSE_AWK='
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
 function rec(kind, val) { gsub(/\t/, " ", val); printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", role, FILENAME, FNR, kind, sec, req, val }
@@ -111,7 +132,7 @@ FNR == 1 { fence = 0; incom = 0; sec = ""; req = ""; indrop = 0 }
 
 # Shared rule functions (section key, domain from the file name).
 RULES_LIB='
-BEGIN { FS = "\t" }
+BEGIN { FS = "\t"; S = ENVIRON["SD"] }
 function key(s) {
   s = toupper(s)
   if (s ~ /^ADDED/) return "ADDED"
@@ -148,6 +169,14 @@ FNR == 1 { fence = 0; grp = "" }
 '
 
 parse() { role=$1; shift; [ $# -gt 0 ] || return 0; awk -v role="$role" "$PARSE_AWK" "$@"; }
+# parse over a newline-separated file list ($2): names with spaces stay whole.
+parse_list() {
+  role=$1; list=$2; set --
+  while IFS= read -r f; do [ -n "$f" ] && set -- "$@" "$f"; done <<EOF
+$list
+EOF
+  parse "$role" "$@"
+}
 
 # Field value from the metadata table ("| Field | value |") or a "Field: value" line.
 meta_field() {
@@ -161,10 +190,10 @@ meta_field() {
   ' "$1"
 }
 
-main_specs()   { ls ai/specs/*.md 2>/dev/null; }
-change_specs() { ls ai/changes/"$1"/specs/*.md 2>/dev/null; }
+main_specs()   { ls $SD/specs/*.md 2>/dev/null; }
+change_specs() { ls $SD/changes/"$1"/specs/*.md 2>/dev/null; }
 other_deltas() {
-  for d in ai/changes/*/; do
+  for d in $SD/changes/*/; do
     [ -d "$d" ] || continue
     n=$(basename "$d")
     [ "$n" = archive ] || [ "$n" = "$1" ] || ls ${d}specs/*.md 2>/dev/null
@@ -231,8 +260,9 @@ default_branch() {
   return 0
 }
 
-# Local and remote branches (without symbolic */HEAD). `ai/` is tracked, so deltas and main specs
-# of other branches are visible without a checkout (empty when `ai/` is not in git).
+# Local and remote branches (without symbolic */HEAD). TRACKED mode: deltas and main specs of other
+# branches are visible without a checkout. LOCAL mode: nothing under ai/ is on any ref, so the
+# cross-ref number checks find nothing and only the working tree counts.
 branch_refs() { git for-each-ref --format='%(refname)' refs/heads refs/remotes 2>/dev/null | grep -v '/HEAD$'; }
 
 # REQ numbers from all branches: "ref:path:line" with section and REQ headings, in file order.
@@ -240,14 +270,14 @@ ref_req_lines() {
   refs=$(branch_refs)
   [ -n "$refs" ] || return 0
   # shellcheck disable=SC2086
-  git grep -E '^(## |### REQ-[0-9]+)' $refs -- 'ai/specs/*.md' 'ai/changes/*/specs/*.md' 2>/dev/null
+  git grep -E '^(## |### REQ-[0-9]+)' $refs -- "$SD/specs/*.md" "$SD/changes/*/specs/*.md" 2>/dev/null
   return 0
 }
 
 # All taken numbers (without leading zeros): working tree + branches.
 # The archive too: a removed REQ's number does not come back into use.
 used_req_numbers() {
-  files=$(ls ai/specs/*.md ai/changes/*/specs/*.md ai/changes/archive/*/specs/*.md 2>/dev/null)
+  files=$(ls $SD/specs/*.md $SD/changes/*/specs/*.md $SD/changes/archive/*/specs/*.md 2>/dev/null)
   {
     # shellcheck disable=SC2086
     [ -n "$files" ] && grep -hoE '^### REQ-[0-9]+' $files
@@ -263,6 +293,7 @@ next_req_value() {
 # Records "R ref change REQ": ADDED in deltas of active changes on other branches (excluding change $1).
 ref_added() {
   ref_req_lines | awk -v me="$1" '
+    BEGIN { CH = ENVIRON["SD"] "/changes/" }
     {
       i = index($0, ":"); ref = substr($0, 1, i - 1); rest = substr($0, i + 1)
       j = index(rest, ":"); path = substr(rest, 1, j - 1); txt = substr(rest, j + 1)
@@ -270,10 +301,10 @@ ref_added() {
       if (ref ":" path != last) { last = ref ":" path; sec = "" }
     }
     txt ~ /^## / { sec = toupper(substr(txt, 4)); next }
-    path ~ /^ai\/changes\// && path !~ /^ai\/changes\/archive\// && sec ~ /^ADDED/ && txt ~ /^### REQ-[0-9]+/ {
-      split(path, p, "/"); if (p[3] == me) next
+    index(path, CH) == 1 && index(path, CH "archive/") != 1 && sec ~ /^ADDED/ && txt ~ /^### REQ-[0-9]+/ {
+      c = substr(path, length(CH) + 1); sub(/\/.*/, "", c); if (c == me) next
       sub(/^refs\/(heads|remotes)\//, "", ref)
-      match(txt, /REQ-[0-9]+/); printf "R\t%s\t%s\t%s\n", ref, p[3], substr(txt, RSTART, RLENGTH)
+      match(txt, /REQ-[0-9]+/); printf "R\t%s\t%s\t%s\n", ref, c, substr(txt, RSTART, RLENGTH)
     }'
 }
 
@@ -281,20 +312,27 @@ ref_added() {
 # deltas on old branches are not a collision.
 archived_changes() {
   {
-    ls -d ai/changes/archive/*/ 2>/dev/null
-    [ -n "$1" ] && git ls-tree --name-only "$1" -- ai/changes/archive/ 2>/dev/null
+    ls -d $SD/changes/archive/*/ 2>/dev/null
+    [ -n "$1" ] && git ls-tree --name-only "$1" -- $SD/changes/archive/ 2>/dev/null
   } | awk '{ n = $0; sub(/\/$/, "", n); sub(/.*\//, "", n); sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-/, "", n); printf "A\t%s\n", n }'
+}
+
+# Where ai/ lives (context/sdd.md → TRACKED and LOCAL mode): tracked / local / none (not a git repo).
+sdd_mode() {
+  git check-ignore -q --no-index "$SD/" 2>/dev/null
+  rc=$?
+  if [ $rc -eq 1 ]; then echo tracked; elif [ $rc -eq 0 ]; then echo local; else echo none; fi
 }
 
 need_change() {
   case "$1" in */*|*..*|"") echo "ERROR invalid change name: '$1'"; exit 2 ;; esac
-  [ -d "ai/changes/$1" ] || { err "ai/changes/$1: no change directory"; finish; }
+  [ -d "$SD/changes/$1" ] || { err "$SD/changes/$1: no change directory"; finish; }
 }
 
 # --- change ---------------------------------------------------------------------------------
 cmd_change() {
   name=$1
-  dir="ai/changes/$name"
+  dir="$SD/changes/$name"
   need_change "$name"
   for f in proposal.md design.md tasks.md; do
     [ -f "$dir/$f" ] || err "$dir/$f: missing file"
@@ -311,8 +349,19 @@ cmd_change() {
     *) err "$dir/proposal.md: Status '$status' — allowed: Draft / Approved / Rejected" ;;
   esac
 
-  # shellcheck disable=SC2086
-  delta=$(parse D $specs)
+  # TRACKED mode: from approve on, every artifact of the change is committed (a Draft is not yet).
+  if [ "$status" = Approved ] && [ "$(sdd_mode)" = tracked ]; then
+    while IFS= read -r f; do
+      [ -f "$f" ] || continue
+      git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 \
+        || err "$f: untracked in TRACKED mode — commit it (/regent:propose Step 4, /regent:verify)"
+    done <<EOF
+$(printf '%s\n' "$dir/proposal.md" "$dir/design.md" "$dir/tasks.md" "$dir/verification.md")
+$specs
+EOF
+  fi
+
+  delta=$(parse_list D "$specs")
   emit "$(printf '%s\n' "$delta" | awk -v typ="$typ" "$RULES_LIB"'
     $1 == "D" {
       loc = $2 ":" $3; kind = $4; sk = key($5); r = $6; v = $7
@@ -345,8 +394,7 @@ cmd_change() {
     }')"
 
   [ -f "$dir/tasks.md" ] || finish
-  # shellcheck disable=SC2046
-  known=$(parse G $(main_specs))
+  known=$(parse_list G "$(main_specs)")
   tasks=$(awk "$TASK_AWK" "$dir/tasks.md")
   emit "$(printf '%s\n%s\n%s\n' "$delta" "$known" "$tasks" | awk "$RULES_LIB"'
     $1 == "D" && $4 == "REQ" { k = key($5); known[$6] = 1; if (k == "ADDED" || k == "MODIFIED") live[$6] = 1; next }
@@ -384,6 +432,12 @@ cmd_change() {
       # legacy Polish markers accepted too: "bez REQ", "weryfikacja:", "testy:"
       if (refs == 0 && grp !~ /^SETUP/ && txt !~ /no REQ|bez REQ/) printf "WARN  %s %s without a REQ/AC, INV reference (or explicitly: no REQ: reason)\n", loc, id
       if (tolower(txt) !~ /(verification|weryfikacja):/) printf "WARN  %s %s without verification:\n", loc, id
+      # push/MR/merge happen after /regent:verify (Stage 9 writes the MR description), never in /regent:apply
+      # non-ASCII bytes (prose in the artifact language) count as letters, not word boundaries: "prób" is no "pr"
+      lt = " " tolower(txt) " "; gsub(/[^ -~]/, "x", lt)
+      if (lt ~ /git push|push (the |a )?(branch|changes|commits)|merge request|pull request|[^a-z0-9](mr|pr)[^a-z0-9]/) printf "WARN  %s %s pushes or opens an MR/PR — that comes after /regent:verify, not in /regent:apply\n", loc, id
+      # the branch is a precondition of /regent:apply (Step 2), not a task: it changes no files, so it never gets a commit trace
+      if (lt ~ /(create|start) (a |the )?(feature |git |working )?branch|checkout -b|switch -c/) printf "WARN  %s %s creates a branch — that happens before /regent:apply (Step 2), not in a task\n", loc, id
       if (st == "DONE" && txt !~ /commit: [0-9a-f]/) printf "WARN  %s %s checked off without a trace (commit: <hash>) — /regent:apply 4c\n", loc, id
       if (st == "DONE" && txt ~ /(REQ|INV)-[0-9]+/ && txt !~ /(tests|testy):/) printf "WARN  %s %s checked off without a tests: mapping — the reviewer will not find the AC test\n", loc, id
     }
@@ -402,30 +456,31 @@ cmd_preflight() {
   name=$1
   need_change "$name"
   specs=$(change_specs "$name")
-  [ -n "$specs" ] || { err "ai/changes/$name/specs/: no delta spec"; finish; }
-  for f in $specs; do
+  [ -n "$specs" ] || { err "$SD/changes/$name/specs/: no delta spec"; finish; }
+  while IFS= read -r f; do
     if ! grep -qE '^### REQ-[0-9]+' "$f"; then
-      info "$f: delta without REQ (INVARIANTS only) — the merge does not change ai/specs/"
-    elif [ ! -f "ai/specs/$(basename "$f")" ]; then
-      info "$f: new main spec ai/specs/$(basename "$f")"
+      info "$f: delta without REQ (INVARIANTS only) — the merge does not change $SD/specs/"
+    elif [ ! -f "$SD/specs/$(basename "$f")" ]; then
+      info "$f: new main spec $SD/specs/$(basename "$f")"
     fi
-  done
+  done <<EOF
+$specs
+EOF
   # Main specs of the default branch and deltas of other branches (without a checkout).
   base=$(default_branch)
   btmp=$(mktemp -d "${TMPDIR:-/tmp}/sdd-base.XXXXXX")
   if [ -n "$base" ]; then
-    for f in $(git ls-tree --name-only "$base" -- ai/specs/ 2>/dev/null | grep '\.md$'); do
+    git ls-tree --name-only "$base" -- $SD/specs/ 2>/dev/null | grep '\.md$' | while IFS= read -r f; do
       git show "$base:$f" > "$btmp/$(basename "$f")" 2>/dev/null
     done
   fi
-  # shellcheck disable=SC2046,SC2086
-  recs=$(parse D $specs; parse M $(main_specs); parse O $(other_deltas "$name")
-    parse B $(ls "$btmp"/*.md 2>/dev/null); ref_added "$name"; archived_changes "$base")
+  recs=$(parse_list D "$specs"; parse_list M "$(main_specs)"; parse_list O "$(other_deltas "$name")"
+    parse_list B "$(ls "$btmp"/*.md 2>/dev/null)"; ref_added "$name"; archived_changes "$base")
   rm -rf "$btmp"
   emit "$(printf '%s\n' "$recs" | awk -v base="$base" "$RULES_LIB"'
     $1 == "M" && $4 == "REQ" {
       d = dom($2)
-      if ($6 in mdom) printf "ERROR %s:%s %s also appears in ai/specs/%s.md — duplicate number\n", $2, $3, $6, mdom[$6]
+      if ($6 in mdom) printf "ERROR %s:%s %s also appears in " S "/specs/%s.md — duplicate number\n", $2, $3, $6, mdom[$6]
       mreq[d, $6] = 1; mdom[$6] = d; mtitle[d, $6] = $7; next
     }
     $1 == "B" && $4 == "REQ" { bdom[$6] = dom($2); next }
@@ -440,16 +495,16 @@ cmd_preflight() {
       for (i = 1; i <= n; i++) {
         r = ord[i]; s = dsec[r]; d = ddom[r]; loc = dloc[r]
         if (s == "ADDED") {
-          if (r in mdom) printf "ERROR %s %s (ADDED) already exists in ai/specs/%s.md — number collision, take next-req\n", loc, r, mdom[r]
+          if (r in mdom) printf "ERROR %s %s (ADDED) already exists in " S "/specs/%s.md — number collision, take next-req\n", loc, r, mdom[r]
           else if ((r in osec) && osec[r] == "ADDED") printf "ERROR %s %s (ADDED) is also added by active change %s — number collision\n", loc, r, ofile[r]
-          else if (r in bdom) printf "ERROR %s %s (ADDED) is already in %s:ai/specs/%s.md — collision with the default branch, sdd-check renumber\n", loc, r, base, bdom[r]
+          else if (r in bdom) printf "ERROR %s %s (ADDED) is already in %s:" S "/specs/%s.md — collision with the default branch, sdd-check renumber\n", loc, r, base, bdom[r]
           else if ((r in rchg) && !(rchg[r] in arch)) printf "WARN  %s %s (ADDED) is also added by change %s on branch %s — whoever archives second runs sdd-check renumber\n", loc, r, rchg[r], rref[r]
           continue
         }
         if (s != "MODIFIED" && s != "REMOVED") continue
         if (!((d, r) in mreq)) {
-          if (r in mdom) printf "ERROR %s %s is in ai/specs/%s.md, but the delta is for domain %s\n", loc, r, mdom[r], d
-          else printf "ERROR %s %s (%s) does not exist in ai/specs/%s.md — describe unspecified behavior as ADDED\n", loc, r, s, d
+          if (r in mdom) printf "ERROR %s %s is in " S "/specs/%s.md, but the delta is for domain %s\n", loc, r, mdom[r], d
+          else printf "ERROR %s %s (%s) does not exist in " S "/specs/%s.md — describe unspecified behavior as ADDED\n", loc, r, s, d
           continue
         }
         if (s == "MODIFIED") {
@@ -473,9 +528,8 @@ cmd_postmerge() {
   name=$1
   need_change "$name"
   specs=$(change_specs "$name")
-  [ -n "$specs" ] || { err "ai/changes/$name/specs/: no delta spec"; finish; }
-  # shellcheck disable=SC2046,SC2086
-  recs=$(parse D $specs; parse M $(main_specs))
+  [ -n "$specs" ] || { err "$SD/changes/$name/specs/: no delta spec"; finish; }
+  recs=$(parse_list D "$specs"; parse_list M "$(main_specs)")
   emit "$(printf '%s\n' "$recs" | awk "$RULES_LIB"'
     $1 == "M" {
       loc = $2 ":" $3; d = dom($2)
@@ -485,7 +539,7 @@ cmd_postmerge() {
       else if ($4 == "SAME") printf "ERROR %s (unchanged) marker in the main spec — that is delta format\n", loc
       else if ($4 == "PLACEHOLDER") printf "ERROR %s template placeholder: %s\n", loc, $7
       else if ($4 == "REQ") {
-        if ($6 in gdom) printf "ERROR %s %s also appears in ai/specs/%s.md\n", loc, $6, gdom[$6]
+        if ($6 in gdom) printf "ERROR %s %s also appears in " S "/specs/%s.md\n", loc, $6, gdom[$6]
         gdom[$6] = d; mreq[d, $6] = 1
       }
       else if ($4 == "AC") { mac[d, $6, $7] = 1; macl[d, $6] = macl[d, $6] " " $7 }
@@ -495,7 +549,7 @@ cmd_postmerge() {
     $1 == "D" && $4 == "AC"  { dac[$6, $7] = 1; dacl[$6] = dacl[$6] " " $7; next }
     END {
       for (i = 1; i <= n; i++) {
-        r = ord[i]; s = dsec[r]; d = ddom[r]; f = "ai/specs/" d ".md"
+        r = ord[i]; s = dsec[r]; d = ddom[r]; f = S "/specs/" d ".md"
         if (s == "REMOVED") { if ((d, r) in mreq) printf "ERROR %s %s (REMOVED) is still in the main spec\n", f, r; continue }
         if (s != "ADDED" && s != "MODIFIED") continue
         if (!((d, r) in mreq)) { printf "ERROR %s %s (%s) did not reach the main spec\n", f, r, s; continue }
@@ -509,12 +563,100 @@ cmd_postmerge() {
 }
 
 # --- drift ------------------------------------------------------------------------------------
+# Files under the pathspecs whose working-tree content differs from commit $1 — what `git diff --name-only $1`
+# lists, without its index refresh: that rewrites .git/index under index.lock, and the dashboard hooks run
+# drift in the background while an agent commits. Candidates come from lock-free commands (a tree-to-tree
+# diff, `status` without optional locks); each one is confirmed by comparing blob hashes — all candidates in
+# two git processes (`cat-file --batch-check` for the verified commit, `hash-object --stdin-paths` for the
+# working tree), not two per file: a change compared over the whole repo has hundreds of candidates.
+changed_since() {
+  h=$1; shift
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
+  # paths from both commands are relative to the repo root; -z keeps spaces and non-ASCII names unquoted
+  cands=$( { git diff -z --name-only "$h" HEAD -- "$@"
+             git --no-optional-locks status -z --porcelain --untracked-files=no --no-renames -- "$@" \
+               | tr '\0' '\n' | cut -c4- | tr '\n' '\0'
+           } 2>/dev/null | tr '\0' '\n' | sort -u | sed '/^$/d' )
+  [ -n "$cands" ] || return 0
+  cnl='
+'
+  ctab=$(printf '\t')
+  nc=0; here=""; nh=0
+  while IFS= read -r f; do
+    nc=$((nc + 1))
+    [ -f "$top/$f" ] && { here="$here$f$cnl"; nh=$((nh + 1)); }
+  done <<EOF_CANDS
+$cands
+EOF_CANDS
+  # the id of every candidate in the verified commit: "<id>", or "<name> missing"
+  olds=$(printf '%s\n' "$cands" | while IFS= read -r f; do printf '%s:%s\n' "$h" "$f"; done \
+    | git cat-file --batch-check='%(objectname)' 2>/dev/null)
+  # the blob id of every candidate that is a file on disk, under the current filters
+  news=""
+  [ $nh -eq 0 ] || news=$(printf '%s' "$here" | ( cd "$top" && git hash-object --stdin-paths 2>/dev/null ))
+  # an answer per line, or the batch stopped on a path (an unreadable file): then one file at a time
+  if [ "$(printf '%s\n' "$olds" | grep -c '')" -ne $nc ] \
+    || { [ $nh -gt 0 ] && [ "$(printf '%s\n' "$news" | grep -c '')" -ne $nh ]; }; then
+    changed_since_each "$h"
+    return 0
+  fi
+  # a submodule entry has an id in the commit and no object in this repo: cat-file calls it missing
+  links=""
+  case "$olds$cnl" in *" missing$cnl"*)
+    links=$cnl$(git ls-tree -r -z "$h" 2>/dev/null | tr '\0' '\n' | sed -n "s/^160000 commit //p")$cnl ;;
+  esac
+  while IFS= read -r f; do
+    IFS= read -r old <&3
+    case "$old" in
+      *" missing")
+        old=""
+        case "$links" in *"$ctab$f$cnl"*) old=${links%%"$ctab$f$cnl"*}; old=${old##*"$cnl"} ;; esac ;;
+    esac
+    new=""
+    [ -f "$top/$f" ] && IFS= read -r new <&4
+    [ "$old" = "$new" ] || printf '%s\n' "$f"
+  done 3<<EOF_OLDS 4<<EOF_NEWS <<EOF_CANDS
+$olds
+EOF_OLDS
+$news
+EOF_NEWS
+$cands
+EOF_CANDS
+}
+
+# The same answer with two git processes per candidate ($cands, $top of changed_since).
+changed_since_each() {
+  printf '%s\n' "$cands" | while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    old=$(git rev-parse -q --verify "$1:$f" 2>/dev/null)
+    new=""
+    [ -f "$top/$f" ] && new=$(cd "$top" && git hash-object --path="$f" -- "$f" 2>/dev/null)
+    [ "$old" = "$new" ] || printf '%s\n' "$f"
+  done
+}
+
+# Verdict PASS while a table row still carries a blocking marker (🔴 / ❌). Rows are keyed by their
+# first cell and the LAST occurrence wins, so a re-verify table overrides the earlier round's row.
+verdict_blockers() {
+  case "$(meta_field "$1" Verdict)" in PASS*) ;; *) return 0 ;; esac
+  awk -v f="$1" '
+    { line = $0; sub(/\r$/, "", line) }
+    line !~ /^\|/ || line ~ /^\|[ \t:|-]*$/ { next }
+    { k = line; sub(/^\|[ \t]*/, "", k); sub(/[ \t]*\|.*$/, "", k)
+      if (!(k in row)) ord[++n] = k
+      row[k] = line; at[k] = NR }
+    END { for (i = 1; i <= n; i++) { k = ord[i]
+      if (row[k] ~ /🔴|❌/) printf "ERROR %s:%d: Verdict PASS but row \"%s\" has a blocking marker (🔴/❌) — not fixed: set Verdict: FAIL; fixed: repeat the row with its new status in the latest Re-verify section\n", f, at[k], k } }
+  ' "$1"
+}
+
 cmd_drift() {
   name=$1
   need_change "$name"
-  dir="ai/changes/$name"
+  dir="$SD/changes/$name"
   vf="$dir/verification.md"
   [ -f "$vf" ] || { err "$vf: missing file"; finish; }
+  emit "$(verdict_blockers "$vf")"
   h=$(meta_field "$vf" "Commit HEAD")
   [ -n "$h" ] || { err "$vf: no Commit HEAD field"; finish; }
   git rev-parse -q --verify "$h^{commit}" >/dev/null 2>&1 \
@@ -523,20 +665,192 @@ cmd_drift() {
   set -f
   if [ -n "$paths" ]; then
     # shellcheck disable=SC2086
-    changed=$(git diff --name-only "$h" -- $paths 2>/dev/null)
+    changed=$(changed_since "$h" $paths)
     rc=$?
   else
-    info "$dir/design.md: no paths in Affected Files — comparing the whole repo except ai/"
-    changed=$(git diff --name-only "$h" -- . ':(exclude)ai' 2>/dev/null)
+    info "$dir/design.md: no paths in Affected Files — comparing the whole repo except $SD/"
+    changed=$(changed_since "$h" . ':(exclude)'"$SD")
     rc=$?
   fi
   set +f
   [ $rc -eq 0 ] || { warn "git diff from $h failed — cannot compare"; finish; }
   if [ -n "$changed" ]; then
-    for f in $changed; do warn "$f changed since verification ($h)"; done
+    while IFS= read -r f; do warn "$f changed since verification ($h)"; done <<EOF
+$changed
+EOF
   else
     info "change files unchanged since verification ($h)"
   fi
+  finish
+}
+
+# --- drift-key --------------------------------------------------------------------------------
+# The inputs of the "changed since verification" lines of `drift`, for a caller that caches them
+# (scripts/dashboard.sh): while the key and the files of the change stay the same, drift gives the same lines.
+#   drift-key <name>  the verified commit, the pathspecs, the tree diff from that commit to HEAD (blob ids), and
+#                     the state of the working tree under the pathspecs — "nocompare" when drift cannot compare
+#                     (nothing to cache). A line "gone <path>" (relative to the repo root): a file deleted
+#                     since the verified commit — drift reads that path on disk even when it is untracked
+#                     there, which only this key covers: the repo-wide key below stands for the change
+#                     only while no such path exists on disk.
+#   drift-key         the whole repo: its root, HEAD and the state of the working tree — one call for every change.
+# The working tree as drift sees it: `status` lines (tracked files only, no index refresh), the listed files
+# that exist ($1: more paths, one per line) and their blob ids under the current filters.
+tree_state() {
+  more=$1; shift
+  st=$(git --no-optional-locks status -z --porcelain --untracked-files=no --no-renames -- "$@" 2>/dev/null | tr '\0' '\n')
+  [ -n "$st$more" ] || return 0
+  printf '%s\n' "$st"
+  here=$( { printf '%s\n' "$st" | cut -c4-; printf '%s\n' "$more"; } | sort -u \
+    | ( cd "$top" && while IFS= read -r f; do [ -n "$f" ] && [ -f "$f" ] && printf '%s\n' "$f"; done ) )
+  [ -n "$here" ] || return 0
+  printf '%s\n' "$here"
+  printf '%s\n' "$here" | ( cd "$top" && git hash-object --stdin-paths 2>/dev/null )
+}
+
+cmd_drift_key() {
+  name=$1
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo nocompare; exit 0; }
+  if [ -z "$name" ]; then
+    echo "top $top"
+    echo "head $(git rev-parse -q --verify HEAD 2>/dev/null)"
+    tree_state ""
+    exit 0
+  fi
+  need_change "$name"
+  dir="$SD/changes/$name"
+  h=$(meta_field "$dir/verification.md" "Commit HEAD")
+  full=""
+  [ -n "$h" ] && full=$(git rev-parse -q --verify "$h^{commit}" 2>/dev/null)
+  [ -n "$full" ] || { echo nocompare; exit 0; }
+  paths=$(affected_paths "$dir/design.md")
+  echo "commit $full"
+  printf '%s\n' "$paths"
+  [ -n "$paths" ] || paths=". :(exclude)$SD"
+  set -f
+  # shellcheck disable=SC2086
+  raw=$(git diff -z --raw --no-abbrev --no-renames "$full" HEAD -- $paths 2>/dev/null | tr '\0' '\n')
+  printf '%s\n' "$raw"
+  gone=$(printf '%s\n' "$raw" | awk '/^:/ { d = ($5 == "D"); next } d')
+  # shellcheck disable=SC2086
+  tree_state "$gone" $paths
+  set +f
+  [ -n "$gone" ] && printf '%s\n' "$gone" | sed 's/^/gone /'
+  exit 0
+}
+
+# --- overlap ----------------------------------------------------------------------------------
+# Pairs of active changes that touch the same thing, one WARN line per change and other change:
+#   WARN  ai/changes/<a>: overlaps <b> — REQ-012, src/auth/login.ts
+# A REQ or INV number in the same domain (delta file): both deltas name the REQ under ADDED, MODIFIED or
+# REMOVED, or both list the INV under INVARIANTS — one item per domain, "INV-1…3/5 in <domain>". A line
+# reference after a path (`src/x.ts:57`) is dropped.
+# A path of "Affected Files" (affected_paths), compared as text — no file has to exist yet:
+#   the same path; a directory and a path or pattern under it; a pattern with * or ? and a path it matches,
+#   as a git pathspec does — * and ? also match a "/" (a bare file name stands for "*/name", so `login.ts`
+#   meets `src/auth/login.ts`). Two different patterns, and a pattern against a directory it does not lie
+#   under, are not compared: what they share depends on the files on disk.
+# The line names the narrower of the two paths.
+# The records cmd_overlap compares: C change | P change pathspec | D … (parse: the deltas of every active change).
+# A function of its own: bash 3.2 does not parse `case` inside $( … ).
+overlap_records() {
+  for d in $SD/changes/*/; do
+    d=${d%/}; n=${d##*/}
+    [ -d "$d" ] && [ "$n" != archive ] || continue
+    printf 'C\t%s\n' "$n"
+    affected_paths "$d/design.md" | while IFS= read -r p; do printf 'P\t%s\t%s\n' "$n" "$p"; done
+  done
+  set --
+  for f in $SD/changes/*/specs/*.md; do
+    [ -f "$f" ] || continue
+    case "$f" in $SD/changes/archive/*) continue ;; esac
+    set -- "$@" "$f"
+  done
+  parse D "$@"
+}
+
+cmd_overlap() {
+  recs=$(overlap_records)
+  emit "$(printf '%s\n' "$recs" | awk -F'\t' '
+    BEGIN { S = ENVIRON["SD"] }
+    function add(a, b, item) {
+      if ((a, b, item) in seen) return
+      seen[a, b, item] = 1
+      # the test before the assignment: mawk creates items[a, b] (the left side) before it reads the right
+      if ((a, b) in items) items[a, b] = items[a, b] ", " item
+      else items[a, b] = item
+    }
+    function isdir(p) { return p ~ /\/$/ }
+    function isglob(p) { return p ~ /[*?]/ }
+    function show(p) { return (substr(p, 1, 2) == "*/" && substr(p, 3) !~ /[*?\/]/) ? substr(p, 3) : p }
+    # git pathspec style: * and ? also match a "/"
+    function globre(g,   re, i, c) {
+      re = "^"
+      for (i = 1; i <= length(g); i++) {
+        c = substr(g, i, 1)
+        if (c == "*") re = re ".*"
+        else if (c == "?") re = re "."
+        else if (c == "\\") re = re "\\\\"
+        else if (c == "^") re = re "\\^"
+        else if (c ~ /[A-Za-z0-9_\/-]/) re = re c
+        else re = re "[" c "]"
+      }
+      return re "$"
+    }
+    # what two paths share: "" = nothing that can be told from the text
+    function shared(p, q,   a, b) {
+      if (p == q) return show(p)
+      a = p; sub(/\/$/, "", a); b = q; sub(/\/$/, "", b)
+      if (!isglob(p) && index(q, a "/") == 1) return q
+      if (!isglob(q) && index(p, b "/") == 1) return p
+      if (a == b) return isdir(p) ? q : p
+      if (isglob(p) && !isglob(q) && !isdir(q) && q ~ globre(p)) return q
+      if (isglob(q) && !isglob(p) && !isdir(p) && p ~ globre(q)) return p
+      return ""
+    }
+    $1 == "C" { name[++nc] = $2; next }
+    # the INV numbers both changes list in a domain, in one item: "INV-1…3/5 in auth"
+    function invs(list, dom,   v, n, i, j, t, o, st) {
+      n = split(list, v, " ")
+      for (i = 2; i <= n; i++) for (j = i; j > 1 && v[j - 1] + 0 > v[j] + 0; j--) { t = v[j]; v[j] = v[j - 1]; v[j - 1] = t }
+      o = ""
+      for (i = 1; i <= n; i++) {
+        st = v[i]
+        while (i < n && v[i + 1] + 0 == v[i] + 1) i++
+        o = o (o == "" ? "" : "/") (st == v[i] ? st : st "…" v[i])
+      }
+      return "INV-" o " in " dom
+    }
+    # a line reference after a path ("src/x.ts:57,69") is not part of it
+    $1 == "P" { sub(/^\.\//, "", $3); sub(/:[0-9][0-9,-]*$/, "", $3); if ($3 != "") { np[$2]++; path[$2, np[$2]] = $3 } next }
+    # a REQ under ADDED, MODIFIED or REMOVED, an INV of INVARIANTS — keyed by the domain (the delta file name)
+    $1 == "D" && ($4 == "REQ" || $4 == "INV") {
+      c = substr($2, length(S) + 10); sub(/\/.*/, "", c); sn = split($2, seg, "/"); dom = seg[sn]; sub(/\.md$/, "", dom)
+      if ($4 == "REQ") { if (toupper($5) !~ /^(ADDED|MODIFIED|REMOVED)/) next; id = $6 }
+      else id = $7
+      if (id !~ /^(REQ|INV)-[0-9]+$/ || (c, dom, id) in hasid) next
+      hasid[c, dom, id] = 1; nr[c]++; rdom[c, nr[c]] = dom; rid[c, nr[c]] = id
+    }
+    END {
+      for (i = 1; i <= nc; i++) for (j = 1; j <= nc; j++) {
+        a = name[i]; b = name[j]
+        if (i == j) continue
+        nd = 0; split("", inv)
+        for (k = 1; k <= nr[a]; k++) {
+          if (!((b, rdom[a, k], rid[a, k]) in hasid)) continue
+          if (rid[a, k] ~ /^REQ/) { add(a, b, rid[a, k]); continue }
+          if (!(rdom[a, k] in inv)) { dord[++nd] = rdom[a, k]; inv[rdom[a, k]] = "" }
+          inv[rdom[a, k]] = inv[rdom[a, k]] " " substr(rid[a, k], 5)
+        }
+        for (k = 1; k <= nd; k++) add(a, b, invs(inv[dord[k]], dord[k]))
+        for (k = 1; k <= np[a]; k++) for (l = 1; l <= np[b]; l++) {
+          s = shared(path[a, k], path[b, l])
+          if (s != "") add(a, b, s)
+        }
+        if ((a, b) in items) printf "WARN  " S "/changes/%s: overlaps %s — %s\n", a, b, items[a, b]
+      }
+    }')"
+  [ $warnings -gt 0 ] || info "no two active changes share a path of Affected Files or a REQ / INV of a domain"
   finish
 }
 
@@ -571,15 +885,28 @@ cmd_diff() {
   name=$1
   base=${2:-}
   need_change "$name"
-  dir="ai/changes/$name"
-  # Base: the parent of the cycle's oldest commit — one touching the change directory (ai/changes/ in
-  # the repo) or recorded in tasks.md as "commit: <hash>" (local ai/changes/); otherwise merge-base.
+  dir="$SD/changes/$name"
+  # Base: the parent of the cycle's oldest commit — the older of the first one touching the change
+  # directory (TRACKED) and the oldest recorded in tasks.md as "commit: <hash>" (the only source in
+  # LOCAL mode); otherwise merge-base. Both count: in TRACKED mode the first commit touching the
+  # directory can be the trace commit of T-01, made after T-01's code commit.
   if [ -z "$base" ]; then
     oldest=$(git log --format=%H -- "$dir" 2>/dev/null | tail -1)
     src="parent of the first commit touching $dir"
-    if [ -z "$oldest" ]; then
-      oldest=$(oldest_recorded "$dir/tasks.md")
-      src="parent of the oldest commit from tasks.md"
+    rec=$(oldest_recorded "$dir/tasks.md")
+    if [ -n "$rec" ] && [ "$rec" != "$oldest" ]; then
+      if [ -z "$oldest" ] || git merge-base --is-ancestor "$rec" "$oldest" 2>/dev/null; then
+        use_rec=1
+      elif git merge-base --is-ancestor "$oldest" "$rec" 2>/dev/null; then
+        use_rec=0
+      else
+        # unrelated histories (e.g. after a rebase) — the commit date decides
+        [ "$(git log -1 --format=%ct "$rec")" -lt "$(git log -1 --format=%ct "$oldest")" ] && use_rec=1 || use_rec=0
+      fi
+      if [ "$use_rec" -eq 1 ]; then
+        oldest=$rec
+        src="parent of the oldest commit from tasks.md"
+      fi
     fi
     if [ -n "$oldest" ] && git rev-parse -q --verify "$oldest^" >/dev/null 2>&1; then
       base="$oldest^"
@@ -596,7 +923,20 @@ cmd_diff() {
   git rev-parse -q --verify "$base^{commit}" >/dev/null 2>&1 || { err "base $base does not exist in the repo"; finish; }
   info "comparison base: $base"
 
-  ns=$(git diff --name-status -M "$base" -- . ':(exclude)ai' 2>/dev/null)
+  ns=$(git diff --name-status -M "$base" -- . ':(exclude)'"$SD" 2>/dev/null)
+  # merges of the base branch since the comparison base (autopilot's sync, or by hand): the base's own files and its
+  # removed tests are not this change's — only the branch's own files count: its first-parent commits (a merge
+  # contributes what its resolution changed — the combined diff), the uncommitted and the untracked files
+  merges=$(git rev-list --first-parent --merges "$base..HEAD" 2>/dev/null | wc -l | tr -d ' ')
+  if [ "${merges:-0}" -gt 0 ]; then
+    own=$({ git -c core.quotepath=off log --first-parent --format= --name-only --cc --no-renames "$base..HEAD"
+            git -c core.quotepath=off diff --name-only HEAD
+            git -c core.quotepath=off ls-files --others --exclude-standard; } 2>/dev/null | awk 'NF' | sort -u)
+    ns=$(printf '%s\n' "$ns" | OWN="$own" awk -F'\t' '
+      BEGIN { n = split(ENVIRON["OWN"], a, "\n"); for (i = 1; i <= n; i++) o[a[i]] = 1 }
+      $1 != "" && (($2 in o) || ($3 != "" && ($3 in o)))')
+    info "base merges: $merges since the comparison base — files only the merged side changed are left out"
+  fi
   res=$(printf '%s\n' "$ns" | test_integrity "$base")
   emit "$res"
 
@@ -630,12 +970,12 @@ cmd_diff() {
         }
         if (!ok) printf "INFO  %s outside Affected Files (possibly unrequested)\n", $0
       }'
-    set -f
-    for tk in $paths; do
-      case "$tk" in *'*'*) continue ;; esac
+    while IFS= read -r tk; do
+      case "$tk" in ''|*'*'*) continue ;; esac
       [ -e "$tk" ] || info "$tk from Affected Files does not exist"
-    done
-    set +f
+    done <<EOF
+$paths
+EOF
   fi
   finish
 }
@@ -659,15 +999,14 @@ cmd_renumber() {
     printf '%s' "$new" | grep -qE '^REQ-[0-9]+$' || { echo "ERROR invalid number: '$new'"; exit 2; }
   fi
   specs=$(change_specs "$name")
-  # shellcheck disable=SC2086
-  sec=$(parse D $specs | awk -F'\t' -v r="$old" "$RULES_LIB"'$4 == "REQ" && $6 == r { print key($5); exit }')
-  [ "$sec" = ADDED ] || { err "ai/changes/$name/specs/: $old is not in ADDED — only a new requirement can be renumbered"; finish; }
+  sec=$(parse_list D "$specs" | awk -F'\t' -v r="$old" "$RULES_LIB"'$4 == "REQ" && $6 == r { print key($5); exit }')
+  [ "$sec" = ADDED ] || { err "$SD/changes/$name/specs/: $old is not in ADDED — only a new requirement can be renumbered"; finish; }
   if [ -z "$new" ]; then
     new=$(next_req_value)
   elif used_req_numbers | grep -qx "$(printf '%s' "$new" | sed 's/^REQ-0*//; s/^$/0/')"; then
     err "$new is taken — omit the argument and the script takes next-req"; finish
   fi
-  find "ai/changes/$name" -type f -name '*.md' | sort | while IFS= read -r f; do
+  find "$SD/changes/$name" -type f -name '*.md' | sort | while IFS= read -r f; do
     n=$(grep -oE "$old([^0-9]|\$)" "$f" | wc -l | tr -d ' ')
     [ "$n" -gt 0 ] || continue
     sed -E "s/$old([^0-9]|\$)/$new\\1/g" "$f" > "$f.renumber" && mv "$f.renumber" "$f"
@@ -677,9 +1016,55 @@ cmd_renumber() {
 }
 
 # --- status -----------------------------------------------------------------------------------
+# The plugin version that runs this script: plugin.json next to it.
+plugin_version() {
+  sed -n 's/.*"version"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' "$(dirname "$0")/../.claude-plugin/plugin.json" 2>/dev/null | head -1
+}
+
+
+# 0 when version $1 is older than $2, compared as numbers per dot-separated part.
+version_older() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    na = split(a, x, "."); nb = split(b, y, "."); n = na > nb ? na : nb
+    for (i = 1; i <= n; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+    exit 1 }'
+}
+
+version_line() {
+  [ -f "$CONF_LIB" ] || { err "$CONF_LIB: missing — the plugin install is incomplete, reinstall it; .claude/regent.conf not read"; return 0; }
+  pv=$(plugin_version)
+  rv=$(conf_value version)
+  log="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/CHANGELOG.md"
+  ack="read the plugin's $log, apply its migration notes, then set version=${pv:-<plugin version>} in .claude/regent.conf"
+  [ "$(sdd_mode)" = tracked ] && ack="$ack and commit it"
+  if [ -z "$rv" ]; then
+    info "Regent version: not recorded in .claude/regent.conf (plugin ${pv:-unknown}) — $ack"
+  elif [ -z "$pv" ]; then
+    info "Regent version: $rv (.claude/regent.conf), plugin unknown"
+  elif version_older "$rv" "$pv"; then
+    info "Regent version: $rv (.claude/regent.conf), plugin $pv — artifacts may use older formats: $ack"
+  elif version_older "$pv" "$rv"; then
+    warn "Regent version: $rv (.claude/regent.conf), plugin $pv — this plugin is older than the project expects; update it: claude plugin marketplace update regent && claude plugin update regent@regent"
+  else
+    info "Regent version: $rv (.claude/regent.conf), plugin $pv"
+  fi
+  # the SDD directory and the language: .claude/regent.conf, else the user's plugin option, else the default
+  # (lib/regent-conf.sh) — the line names where the value comes from
+  if ! conf_dir >/dev/null 2>&1; then
+    warn "$(conf_label dir): invalid dir value — using ai (expected a relative path like ai, .ai or docs/sdd)"
+    info "SDD directory: ai/ (default)"
+  else info "SDD directory: $SD/ ($(conf_label dir))"; fi
+  if ! lang=$(conf_language 2>/dev/null); then
+    warn "$(conf_label language): invalid language value — using en (expected a code like pl or pt-BR)"
+    info "Artifact language: en (default)"
+  else info "Artifact language: $lang ($(conf_label language))"; fi
+}
+
 cmd_status() {
+  version_line
+  [ -f $SD/docs/.draft ] && warn "$SD/docs/ holds unaccepted init drafts — run /regent:init to review or discard"
   found=0
-  for d in ai/changes/*/; do
+  for d in $SD/changes/*/; do
     [ -d "$d" ] || continue
     n=$(basename "$d")
     [ "$n" = archive ] && continue
@@ -702,12 +1087,20 @@ cmd_status() {
 # --- index ----------------------------------------------------------------------------------
 cmd_index() {
   specs=$(main_specs)
-  [ -n "$specs" ] || { info "no files in ai/specs/"; exit 0; }
-  # shellcheck disable=SC2086
-  parse M $specs | awk "$RULES_LIB"'
+  [ -n "$specs" ] || { info "no files in $SD/specs/"; exit 0; }
+  parse_list M "$specs" | awk "$RULES_LIB"'
     $4 == "REQ" { k = dom($2) SUBSEP $6; if (!(k in title)) { ord[++n] = k; title[k] = $7; d[k] = dom($2); id[k] = $6 }; next }
     $4 == "AC"  { nac[dom($2) SUBSEP $6]++ }
     END { for (i = 1; i <= n; i++) { k = ord[i]; printf "%s: %s %s (AC: %d)\n", d[k], id[k], title[k], nac[k] } }'
+  exit 0
+}
+
+# --- tasks ----------------------------------------------------------------------------------
+# The parser the other modes use, for scripts (autopilot's [DB] rule): no RESULT line; exit 0, or 1 without tasks.md.
+cmd_tasks() {
+  need_change "$1"
+  [ -f "$SD/changes/$1/tasks.md" ] || { err "$SD/changes/$1/tasks.md: missing"; finish; }
+  awk "$TASK_AWK" "$SD/changes/$1/tasks.md" | awk -F '\t' -v OFS='\t' '{ print $4, $6, $5, $7 }'
   exit 0
 }
 
@@ -743,14 +1136,14 @@ stale_report() {
 # squash and rebase), it touches ai/changes/ (a project that does version ai/), or its files
 # have the state of a recorded cycle commit (squash without the key in the subject).
 cmd_stale() {
-  keys=$(for f in ai/changes/*/proposal.md ai/changes/archive/*/proposal.md; do
+  keys=$(for f in $SD/changes/*/proposal.md $SD/changes/archive/*/proposal.md; do
     [ -f "$f" ] && meta_field "$f" Ticket
   done | grep -vE '^(NONE|none|-)?$|[][/ ]' | sort -u)
-  in_repo=$(git log --no-merges --format=%H -- ai/changes 2>/dev/null)
-  recorded=$(grep -rhoE 'commit: [0-9a-f]{7,40}' ai/changes 2>/dev/null | sed 's/commit: //' | cut -c1-7 | sort -u)
+  in_repo=$(git log --no-merges --format=%H -- $SD/changes 2>/dev/null)
+  recorded=$(grep -rhoE 'commit: [0-9a-f]{7,40}' $SD/changes 2>/dev/null | sed 's/commit: //' | cut -c1-7 | sort -u)
   rec_full=$(for h in $recorded; do git rev-parse -q --verify "$h^{commit}" 2>/dev/null; done)
   found=0
-  for d in ai/changes/archive/*/; do
+  for d in $SD/changes/archive/*/; do
     [ -d "$d" ] || continue
     n=$(basename "$d")
     day=$(printf '%s' "$n" | cut -c1-10)
@@ -785,7 +1178,9 @@ cmd_stale() {
         return 0
       }
       $1 != "" && !($1 in full) && !(substr($1, 1, 7) in short) && !ticketed($3) { print }')
-    emit "$(printf '%s\n' "$cands" | stale_report "$(printf '%s' "$n" | cut -c12-)" "$rec_full")"
+    # each line names the archive directory (2026-11-12-name), not the bare name: two archived changes of one name
+    # stay apart
+    emit "$(printf '%s\n' "$cands" | stale_report "$n" "$rec_full")"
   done
   [ $found -eq 1 ] || info "no archived changes with Affected Files"
   finish
@@ -799,20 +1194,24 @@ case "$mode" in
   -h|--help|help) usage ;;
   change|preflight|postmerge|drift|diff) [ $# -ge 1 ] || usage ;;
   renumber) [ $# -ge 2 ] || usage ;;
-  next-req|status|index|stale) ;;
+  tasks) [ $# -ge 1 ] || usage ;;
+  next-req|status|index|stale|drift-key|overlap) ;;
   *) usage ;;
 esac
-[ -d ai ] || { echo "ERROR no ai/ directory — run in the SDD project root"; exit 2; }
+[ -d "$SD" ] || { echo "ERROR no $SD/ directory — run in the SDD project root"; exit 2; }
 
 case "$mode" in
   change)    cmd_change "$1" ;;
   preflight) cmd_preflight "$1" ;;
   postmerge) cmd_postmerge "$1" ;;
   drift)     cmd_drift "$1" ;;
+  drift-key) cmd_drift_key "${1:-}" ;;
+  overlap)   cmd_overlap ;;
   diff)      cmd_diff "$1" "${2:-}" ;;
   next-req)  cmd_next_req ;;
   renumber)  cmd_renumber "$1" "$2" "${3:-}" ;;
   status)    cmd_status ;;
   index)     cmd_index ;;
+  tasks)     cmd_tasks "$1" ;;
   stale)     cmd_stale ;;
 esac

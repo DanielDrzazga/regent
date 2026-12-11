@@ -1,7 +1,7 @@
 schema_version: "1.0"
 name: propose-train-note-pin
 description: An S change (note-pin, one module, no DB) — interview answered up front, full artifacts, run ends at the Draft review.
-tags: [propose, propose-train]
+tags: [propose, propose-train, smoke, propose-smoke]
 runs: 2
 context:
   scaffold_script: scaffold.sh

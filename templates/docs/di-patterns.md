@@ -11,15 +11,12 @@
 
 ## Injection rules
 
-- Injection through the **constructor** (not property/setter).
+- [e.g. Injection through the **constructor** (not property/setter)]
 - Dependency on an **abstraction** (interface/port), not a concrete implementation.
-- Stateless services; state → dedicated objects.
+- [e.g. Stateless services; state → dedicated objects]
 
-```typescript
-constructor(
-  private readonly userRepository: UserRepository, // interface/port
-  private readonly logger: CustomLoggerService,
-) {}
+```
+[e.g. constructor(private readonly userRepository: UserRepository) {}]
 ```
 
 ## Tokens / ports
@@ -30,9 +27,9 @@ constructor(
 
 | Scope | When |
 |-------|------|
-| Singleton | [default] |
-| Request-scoped | [when request context is needed] |
+| [e.g. Singleton] | [e.g. default] |
+| [e.g. Request-scoped] | [e.g. when request context is needed] |
 
 ## Tests
 
-- In tests, inject port mocks (shared mocks from `tests/helpers/mocks/`).
+- In tests, inject port mocks (shared mocks from [e.g. `tests/helpers/mocks/`]).

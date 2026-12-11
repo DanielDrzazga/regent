@@ -113,13 +113,13 @@ CREATE TABLE ... (
 
 > Pattern: `ai/docs/patterns/logging-patterns.md`. Plan logs already in the design — do not bolt them on after the fact.
 
-| Point (operation / error) | level | type (business/technical) | action |
-|---------------------------|-------|---------------------------|--------|
-| [e.g. use case OK] | info | business | [e.g. ORDER_CREATED] |
-| [e.g. integration in catch] | error | technical | [e.g. PAYMENT_API_ERROR] |
+| Point (operation / error) | level | Log fields (per the pattern) |
+|---------------------------|-------|------------------------------|
+| [e.g. use case OK] | info | [e.g. event name, entity ID] |
+| [e.g. integration in catch] | error | [e.g. event name, error object] |
 
-- [ ] Key domain operations have an `info`/`business` log
-- [ ] `catch` blocks / external integrations have an `error`/`technical` log
+- [ ] Key domain operations have an `info` log
+- [ ] `catch` blocks / external integrations have an `error` log
 - [ ] No PII/secrets in `context` (entity IDs only)
 
 ## Testing Strategy
