@@ -7,33 +7,6 @@ Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
-### GitHub line 1.4.1 - 2026-11-12
-
-#### Fixed
-
-- Eval `apply-train-fe-two`: the `count-plural-forms` judge asked for "an element", while the spec asks
-  `renderResultCount` to return the HTML string `<p role="status">…</p>` — correct code failed in about
-  17 of 19 runs. The criterion now names the string.
-
-### GitHub line 1.4.0 - 2026-11-11
-
-#### Added
-
-- Public release on GitHub under the Apache License 2.0 (`LICENSE`, `NOTICE` with the author attribution,
-  `license`/`homepage`/`repository` in the manifest).
-- README: badges, an Author and a License section; `CITATION.cff` for GitHub's "Cite this repository".
-
-#### Changed
-
-- The marketplace source is `https://github.com/DanielDrzazga/regent.git` (`make install`, README,
-  getting-started, the project settings template).
-- `main` is the release branch: `make release` runs on `main` and compares with `<remote>/main`; the repo
-  rules, CONTRIBUTING, README and evals docs say `main` and PR instead of `master` and MR.
-
-#### Removed
-
-- The internal token optimization plan (`docs/plans/`).
-
 ### Added
 
 - Autopilot, first step (no work yet): `ai/autopilot.conf` (`templates/autopilot.conf.template`) validated by
@@ -913,25 +886,6 @@ For a project initialised before 1.5.0. `/regent:status` points here until the v
   `renderResultCount` to return the HTML string `<p role="status">…</p>` — correct code failed in about
   17 of 19 runs. The criterion now names the string.
 
-## [1.4.0] - 2026-11-11
-
-### Added
-
-- Public release on GitHub under the Apache License 2.0 (`LICENSE`, `NOTICE` with the author attribution,
-  `license`/`homepage`/`repository` in the manifest).
-- README: badges, an Author and a License section; `CITATION.cff` for GitHub's "Cite this repository".
-
-### Changed
-
-- The marketplace source is `https://github.com/DanielDrzazga/regent.git` (`make install`, README,
-  getting-started, the project settings template).
-- `main` is the release branch: `make release` runs on `main` and compares with `<remote>/main`; the repo
-  rules, CONTRIBUTING, README and evals docs say `main` and PR instead of `master` and MR.
-
-### Removed
-
-- The internal token optimization plan (`docs/plans/`).
-
 ## [1.3.10] - 2026-11-10
 
 ### Fixed
@@ -1056,3 +1010,31 @@ First versioned release.
 
 - The remote marketplace source is pinned to `#stable` (`make install`, README, project template):
   plugin updates arrive per release, not per commit on `master`.
+
+## Earlier GitHub releases
+
+The first GitHub releases were numbered on their own line: their tags `v1.4.0` and `v1.4.1` are not the
+`[1.4.0]` and `[1.4.1]` entries above.
+
+### GitHub v1.4.1 - 2026-11-12
+
+The `count-plural-forms` eval fix listed under [1.3.11].
+
+### GitHub v1.4.0 - 2026-11-11
+
+#### Added
+
+- Public release on GitHub under the Apache License 2.0 (`LICENSE`, `NOTICE` with the author attribution,
+  `license`/`homepage`/`repository` in the manifest).
+- README: badges, an Author and a License section; `CITATION.cff` for GitHub's "Cite this repository".
+
+#### Changed
+
+- The marketplace source is `https://github.com/DanielDrzazga/regent.git` (`make install`, README,
+  getting-started, the project settings template).
+- `main` is the release branch: `make release` runs on `main` and compares with `<remote>/main`; the repo
+  rules, CONTRIBUTING, README and evals docs say `main` and PR instead of `master` and MR.
+
+#### Removed
+
+- The internal token optimization plan (`docs/plans/`).
