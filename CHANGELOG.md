@@ -5,10 +5,35 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
-## [2.1.0] - 2026-12-13
+## [2.0.0] - 2026-12-13
+
+### Migration notes
+
+For a project initialised before this release.
+
+- **Move the settings file.** `ai/regent.conf` is no longer read: the project's settings live in
+  `.claude/regent.conf`. `mkdir -p .claude && git mv ai/regent.conf .claude/regent.conf` (LOCAL: `mv`, and add
+  `/.claude/regent.conf` to `.git/info/exclude`). A repo that ignores the whole `.claude/` needs `.claude/*` and
+  `!/.claude/regent.conf` in its `.gitignore` to share the file. Until it moves, `/regent:status` reports the version
+  as not recorded, the language and directory come from your plugin options (else `en`, `ai`) and
+  `protect_default_branch=off` has no effect.
 
 ### Added
 
+- SDD directory per project: `dir` in `.claude/regent.conf` — any relative path, hidden or deep (`.ai`,
+  `docs/sdd`); anything invalid → `ai` and a warning in `sdd-check status`. Every script and hook (`sdd-check`, the
+  board, `usage.sh`, `session-context`, `git-guard`, `dashboard-refresh`) resolves it; the session hook tells the
+  model `SDD directory: <dir>/` and every `ai/` in the skills, agents and templates means that directory
+  (`context/sdd.md` → SDD directory and `.claude/regent.conf`). `REGENT_SDD_DIR` overrides it.
+- Plugin options `sdd_dir` and `language`: your defaults for a project without the key in `.claude/regent.conf`,
+  and the first answers `/regent:init` offers (init then writes both into the project file, so a team does not
+  depend on anyone's options). `REGENT_LANGUAGE` overrides the language.
+- Per-project overrides of the board options: `board_ticket_url`, `board_commit_url`, `board_idle`,
+  `board_branches`, `board_overlap` in `.claude/regent.conf` win over the plugin options (Jira in one project,
+  Trello in another); `usage_md=off` turns the usage record off for a project, never on. The personal options
+  (`boards_dir`, `board_editor`, `dashboard`, `pricing_fetch`) are never read from the project file.
+- `sdd-check status` and `/regent:status` name where the SDD directory and the language come from
+  (`.claude/regent.conf`, plugin option, `REGENT_*`, default).
 - Autopilot, first step (no work yet): `ai/autopilot.conf` (`templates/autopilot.conf.template`) validated by
   `scripts/autopilot/config.sh`; `scripts/autopilot.sh doctor` checks the setup, `tick` passes the gate (enabled,
   kill switch, window crossing midnight, a per-project lock), `status`, `stop`/`resume` the kill switch
@@ -316,6 +341,10 @@ Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
 ### Changed
 
+- Project settings (`version`, `language`, `protect_default_branch`, the new `dir`) moved from `ai/regent.conf` to
+  `.claude/regent.conf`, next to the project's `.claude/settings.json` — the file cannot live inside the directory it
+  names, and the project root stays clean. `/regent:init` Step 0.5 (now `skills/init/settings.md`) writes it before
+  the first draft and commits it with `ai/docs/` in TRACKED mode; LOCAL mode excludes it next to the SDD directory.
 - Autopilot follows the project's SDD directory (`dir` in `.claude/regent.conf`, else the `sdd_dir` plugin option,
   else `ai` — `lib/regent-conf.sh`): the config is `<dir>/autopilot.conf` (still its own file), and the changes,
   specs and archive it reads and writes, the step profiles and the default `protected_paths`, `doctor`, the projects
@@ -339,6 +368,9 @@ Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
 ### Fixed
 
+- Evals: the commit graders of `archive/diag-ui-search`, `apply/holdout-bugfix` and `apply/holdout-fe-bugfix` missed a
+  commit made through a variable (`$G commit`, the fallback to `/opt/homebrew/bin/git` when the macOS eval sandbox
+  breaks `/usr/bin/git`) and scored a done commit as missing.
 - Statusline docs: the plugin data directory is `regent-<marketplace>`; point `statusLine` at the copy of the enabled
   plugin (a copy left by a disabled one lacks the rate-limit snapshot) ([docs/statusline.md](docs/statusline.md)).
 - Tests: every `scripts/tests/*.test.sh` unsets the caller's `REGENT_*` and `EVAL_REGENT_*` environment first
@@ -364,49 +396,6 @@ Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 - Autopilot: a sync redelivery of an issue in review starts its worktree from the issue's stored audit log — the MR
   no longer loses its "What autopilot ran" block, and a sync session no longer replaces the issue's whole stored log
   ([docs/autopilot.md](docs/autopilot.md#staying-current)).
-
-## [2.0.0] - 2026-11-23
-
-### Migration notes
-
-For a project initialised before this release.
-
-- **Move the settings file.** `ai/regent.conf` is no longer read: the project's settings live in
-  `.claude/regent.conf`. `mkdir -p .claude && git mv ai/regent.conf .claude/regent.conf` (LOCAL: `mv`, and add
-  `/.claude/regent.conf` to `.git/info/exclude`). A repo that ignores the whole `.claude/` needs `.claude/*` and
-  `!/.claude/regent.conf` in its `.gitignore` to share the file. Until it moves, `/regent:status` reports the version
-  as not recorded, the language and directory come from your plugin options (else `en`, `ai`) and
-  `protect_default_branch=off` has no effect.
-
-### Added
-
-- SDD directory per project: `dir` in `.claude/regent.conf` — any relative path, hidden or deep (`.ai`,
-  `docs/sdd`); anything invalid → `ai` and a warning in `sdd-check status`. Every script and hook (`sdd-check`, the
-  board, `usage.sh`, `session-context`, `git-guard`, `dashboard-refresh`) resolves it; the session hook tells the
-  model `SDD directory: <dir>/` and every `ai/` in the skills, agents and templates means that directory
-  (`context/sdd.md` → SDD directory and `.claude/regent.conf`). `REGENT_SDD_DIR` overrides it.
-- Plugin options `sdd_dir` and `language`: your defaults for a project without the key in `.claude/regent.conf`,
-  and the first answers `/regent:init` offers (init then writes both into the project file, so a team does not
-  depend on anyone's options). `REGENT_LANGUAGE` overrides the language.
-- Per-project overrides of the board options: `board_ticket_url`, `board_commit_url`, `board_idle`,
-  `board_branches`, `board_overlap` in `.claude/regent.conf` win over the plugin options (Jira in one project,
-  Trello in another); `usage_md=off` turns the usage record off for a project, never on. The personal options
-  (`boards_dir`, `board_editor`, `dashboard`, `pricing_fetch`) are never read from the project file.
-- `sdd-check status` and `/regent:status` name where the SDD directory and the language come from
-  (`.claude/regent.conf`, plugin option, `REGENT_*`, default).
-
-### Changed
-
-- Project settings (`version`, `language`, `protect_default_branch`, the new `dir`) moved from `ai/regent.conf` to
-  `.claude/regent.conf`, next to the project's `.claude/settings.json` — the file cannot live inside the directory it
-  names, and the project root stays clean. `/regent:init` Step 0.5 (now `skills/init/settings.md`) writes it before
-  the first draft and commits it with `ai/docs/` in TRACKED mode; LOCAL mode excludes it next to the SDD directory.
-
-### Fixed
-
-- Evals: the commit graders of `archive/diag-ui-search`, `apply/holdout-bugfix` and `apply/holdout-fe-bugfix` missed a
-  commit made through a variable (`$G commit`, the fallback to `/opt/homebrew/bin/git` when the macOS eval sandbox
-  breaks `/usr/bin/git`) and scored a done commit as missing.
 
 ## [1.6.1] - 2026-11-19
 

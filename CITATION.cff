@@ -8,7 +8,7 @@ authors:
 license: Apache-2.0
 repository-code: "https://github.com/DanielDrzazga/regent"
 url: "https://github.com/DanielDrzazga/regent"
-version: 2.1.0
+version: 2.0.0
 date-released: 2026-12-13
 keywords:
   - claude-code
