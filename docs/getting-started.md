@@ -6,7 +6,7 @@ First run of the framework in a project — step by step.
 
 Tools and Windows support: [README → Requirements](../README.md#requirements).
 
-Plugin `regent` installed from the GitHub marketplace or a local clone (see [README → Usage](../README.md#usage)).
+Plugin `regent` installed from the GitHub marketplace or a local clone (see [README → Install](../README.md#install) and [install.md](install.md)).
 Check that Claude Code sees it: type `/regent:` and Tab — the list should show `/regent:init`,
 `/regent:propose`, `/regent:apply` and the other skills.
 

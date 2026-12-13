@@ -86,7 +86,7 @@ claude plugin marketplace add https://github.com/DanielDrzazga/regent.git
 claude plugin install regent@regent --scope user
 ```
 
-Update after a release (see [Versions](#versions)):
+Update after a release (see [Versions](docs/install.md#versions)):
 
 ```bash
 claude plugin marketplace update regent && claude plugin update regent@regent
