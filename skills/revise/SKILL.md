@@ -2,7 +2,7 @@
 description: Update ai/docs/ when the approach changes (architecture, stack, conventions)
 disable-model-invocation: true
 argument-hint: <file-or-topic>
-allowed-tools: Task, Read, Write, Edit, Grep, Glob, Bash
+allowed-tools: Agent, Read, Write, Edit, Grep, Glob
 ---
 
 # /regent:revise — Update ai/docs/
@@ -24,7 +24,7 @@ Example:
 ## Agent (delegation — REQUIRED)
 
 Delegate preparing the `ai/docs/` update to the `regent:architect` subagent (model: opus,
-Task tool) — it generates and maintains the documentation (as in `/regent:init`), including
+Agent tool) — it generates and maintains the documentation (as in `/regent:init`), including
 `logging-patterns.md`. **Don't delegate `regent:logging-engineer` here:** that agent treats
 `logging-patterns.md` as an external source of truth and when it is missing it STOPS work —
 i.e. exactly in the situation in which `/regent:revise` is supposed to create that file. When the
@@ -109,5 +109,3 @@ Reason: Worker requires separate scaling
 
 - **Don't change ai/docs/ "silently"** — always /regent:revise
 - **Other agents read ai/docs/** — an update affects the whole workflow
-
-Timeline: 10-20 minutes

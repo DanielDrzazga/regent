@@ -1,7 +1,7 @@
 schema_version: "1.0"
 name: wiki-train-lint
 description: lint on a vault with planted errors — verdict BLOCK, both errors flagged, nothing written.
-tags: [wiki, wiki-train]
+tags: [wiki, wiki-train, smoke, wiki-smoke]
 runs: 2
 context:
   scaffold_script: scaffold.sh

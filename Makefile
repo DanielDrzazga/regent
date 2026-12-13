@@ -64,14 +64,17 @@ plugin-marketplace-remove:  ## Remove the registered "regent" marketplace (all s
 
 .PHONY: lint validate test check
 
-lint:                       ## Framework consistency lint (also runs the script tests)
+lint:                       ## Framework consistency lint (also runs the script tests; the Node ones when Node is installed)
 	bash scripts/framework-lint.sh
 
 validate:                   ## Validate the plugin and marketplace manifests
 	claude plugin validate .
 
-test:                       ## Run only the script tests (scripts/tests/*.test.sh)
+test:                       ## Run only the script tests (scripts/tests/*.test.sh, *.test.js with Node 18+)
 	@for t in scripts/tests/*.test.sh; do echo "== $$t"; bash "$$t" || exit 1; done
+	@if command -v node >/dev/null 2>&1 && node -e 'process.exit(+process.versions.node.split(".")[0] >= 18 ? 0 : 1)' 2>/dev/null; then \
+	  for t in scripts/tests/*.test.js; do echo "== $$t"; node --test "$$t" || exit 1; done; \
+	else echo "SKIP  scripts/tests/*.test.js — Node 18+ not found (dev-only dependency: the page logic tests did not run)"; fi
 
 check: lint validate        ## Full gate: lint + manifest validation
 
@@ -86,7 +89,7 @@ bump:                       ## Set the plugin version in the PR (VERSION=x.y.z; 
 	@python3 -c "import json;p='$(VERSION_FILE)';d=json.load(open(p));d['version']='$(VERSION)';open(p,'w').write(json.dumps(d,indent=2,ensure_ascii=False)+'\n')"
 	@echo "$(VERSION_FILE): $(VERSION)"
 
-release:                    ## Tag merged main as v<version> and push the tag (REMOTE, default: origin)
+release: check              ## After a green check: tag merged main as v<version> and push the tag (REMOTE, default: origin)
 	@test "$$(git branch --show-current)" = main || { echo "Run on main"; exit 1; }
 	@test -z "$$(git status --porcelain)" || { echo "Working tree not clean"; exit 1; }
 	git fetch $(REMOTE)

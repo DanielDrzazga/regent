@@ -1,7 +1,10 @@
-# Contributing — SDD Framework
+# Contributing — Regent
 
-Thank you for contributing. This repo is a **collection of prompts** (commands, agents, templates) — there is no
-application code here, so the "test" is consistency, portability and alignment with the SDD philosophy.
+Thank you for contributing. This repo is mostly **prompts** (skills, agents, templates), plus the bash scripts
+that run them (`scripts/`: `sdd-check.sh`, the hooks, the board generator, the eval runner, the lint) and the
+HTML board template. The prompts are tested by consistency, portability and alignment with the SDD philosophy
+(the lint); the scripts by `scripts/tests/*.test.sh`; the board page's logic (`templates/dashboard-lib.js`) by
+`scripts/tests/*.test.js`.
 
 ## General principles
 
@@ -21,7 +24,8 @@ Structure consistent with the existing skills (directory name without a suffix, 
 
 0. YAML frontmatter: `description` (for the command list), `disable-model-invocation: true` (the skill
    is run by the user; the only exception is pure reading — `MODEL_INVOCABLE` in the lint), `argument-hint` (when there are arguments),
-   `allowed-tools` (for read-only commands, e.g. `/regent:explore`, `/regent:status`).
+   `allowed-tools` (pre-approves the listed tools for the invoking turn — it restricts nothing, every tool stays
+   callable); `disallowed-tools` removes tools while the skill is active (e.g. `/regent:explore`: no Write/Edit).
 1. Heading `# /regent:<name> — <goal>` + a one-sentence goal.
 2. A usage block with arguments and examples.
 3. Steps (numbered) with a clear **user approval** point before writing/changes.
@@ -29,7 +33,18 @@ Structure consistent with the existing skills (directory name without a suffix, 
    that should happen, not the one that should not. Leave a prohibition (`❌`) only where it
    is a hard guardrail that cannot be expressed positively (e.g. "read-only: no Edit/Write"),
    and then pair it with its goal. The reason is in the "How to write prompts" section.
-5. If the skill delegates work — name which **agent** it runs, by the full name `regent:<agent>`.
+5. If the skill delegates work — name which **agent** it runs, by the full name `regent:<agent>`, in its own
+   "Agent" section or line (no delegation → say so there). `context/sdd-map.md` keeps no command→agent table.
+
+**Naming: the `regent:` namespace.** Commands are skills of the `regent` plugin, invoked as `/regent:<name>`.
+Names such as `init`, `status` or `code-review` collide with built-in Claude Code commands and skills — the
+short form `/<name>` works only when nothing else takes it. The plugin prefix resolves the collision, and
+`/regent:` + Tab shows the whole framework in one place. So skills, agents and docs always use the full form
+`/regent:<name>`, also when the short one collides with nothing today (built-in commands keep being added),
+and name agents `regent:<agent>`.
+
+A `SKILL.md` stays in context for the whole session, so the lint caps it (`SKILL_MAX`, 19000 B): a long, rarely
+needed procedure goes to a supporting file next to it, read at the step that needs it (`skills/propose/`).
 
 After adding it, add the skill to the table in `README.md` and `context/sdd-map.md`.
 
@@ -115,15 +130,33 @@ tools: Read, Grep, Glob, Bash          # match to the role; evaluating roles WIT
 Run the lint before every commit — in a repo of prompts, it is the test:
 
 ```bash
-make check      # lint (RESULT: OK) + claude plugin validate . — the gate before every PR
+make check      # lint (RESULT: OK; WARN on a branch before the bump) + claude plugin validate . — the gate before every PR
 ```
+
+No CI is set up for this repo: run the lint and the tests locally; `claude plugin
+validate .` needs an authenticated CLI, so it stays local. `make release` runs `make check` first and stops
+when it is not green.
 
 It checks the frontmatter of agents and skills, the existence of every referenced skill/agent/template/script,
 the `regent:` prefix on agents, the consistency of the tables in `context/sdd-map.md` and `README.md` with `skills/`
-and `agents/`, retired names (including the former `-sdd`) and
+and `agents/`, the stage table of `/regent:status` against the board page and `docs/dashboard.md` (a change of
+the stages starts in `skills/status/SKILL.md`; the lint names the rows to follow in `STAGES` of
+`templates/dashboard-lib.js` and in the docs), retired names (including the former `-sdd`) and
 **regressions** — patterns of fixed prompt bugs (`forbid`/`require` in section 7 of the script).
 You fix a prompt bug → add a regression rule in the same commit. The lint also runs
-the script tests (`scripts/tests/*.test.sh`) — you change `sdd-check.sh` → add a test case.
+the script tests (`scripts/tests/*.test.sh`) — you change `sdd-check.sh` → add a test case. A test file starts,
+right after `set -u`, with `unset $(compgen -e | grep -E '^(EVAL_)?REGENT_')`, so the caller's Regent environment
+never reaches it (`tests-env.test.sh` checks this); a test that needs such a variable sets it after that line.
+
+**The board page** is `templates/dashboard.html` (markup, styles — their tokens and components are
+[docs/dashboard-design.md](docs/dashboard-design.md) — the board, archive and panel rendering), the views
+kept apart from it (`templates/dashboard-insights.js`, `templates/dashboard-specs.js` — a new tab goes into a file of
+its own, listed in `PAGE_FILES` of `scripts/dashboard.sh`) and
+`templates/dashboard-lib.js` — its pure logic, loaded by the page with a plain `<script src>` and by
+`scripts/tests/dashboard-lib.test.js` under Node (`node:test`, no packages, no `package.json`). Logic that
+needs no DOM goes into the lib file with a test case. Node 18+ is a **dev-only** dependency of the gate: the
+lint and `make test` run the `.test.js` files when Node is installed and print `SKIP` when it is not — the
+plugin itself must keep working with bash alone, so no script under `scripts/` or `hooks/` may call Node.
 
 **Scripts in `scripts/`** target bash 3.2 (the default on macOS) and POSIX awk: no associative
 arrays in bash, no gawk extensions, regular expressions passed to awk via `ENVIRON`
@@ -135,13 +168,15 @@ arrays in bash, no gawk extensions, regular expressions passed to awk via `ENVIR
 `version` changes. Every merge is therefore a release:
 
 1. In every PR: add the `## [x.y.z] - <date>` entry to `CHANGELOG.md` and run `make bump VERSION=x.y.z`
-   (SemVer rules at the top of the changelog). `make check` fails while the version is already tagged.
-2. After the merge, on an up-to-date `main`: `make release` (`REMOTE=<remote>` when the release remote is not
+   (SemVer rules at the top of the changelog). `make check` fails while the version is already tagged —
+   on a local run off `main` with entries under `## [Unreleased]` it is a warning until the bump; in CI (`CI`
+   set) it always fails.
+2. After the merge, on an up-to-date `main`: `make release` (`REMOTE=<remote>` when GitHub is not
    `origin`) — tags `v<version>` and pushes the tag.
 3. Rollback: a revert PR with a new version (`v<previous>` stays the reference of the last good code).
 
 ## Commits
 
 `<type>: (<KEY>) <description>` — **one line, max 100 characters, no body**. Types: `feat`, `fix`,
-`hotfix`, `refactor`, `test`, `chore`, `docs`, `perf`. No ticket → no `(KEY)`.
+`refactor`, `test`, `chore`, `docs`, `perf`. No ticket → no `(KEY)`.
 Atomic commits (1 commit = 1 logical change), never `git add .`.

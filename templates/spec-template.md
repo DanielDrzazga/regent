@@ -3,7 +3,8 @@
 <!--
   INSTRUCTION: This file describes ONLY the changes (delta), not the full state of the specification.
   Sections: ADDED (new), MODIFIED (changed), REMOVED (deleted), INVARIANTS (unchanged).
-  AC format: Given-When-Then.
+  AC format: Given-When-Then. An AC is a plain list item (`- AC-1: …`), not a checkbox: nobody checks
+  it off — whether it is met lives in tasks.md (the task trace) and verification.md → AC coverage.
   ID: REQ-NNN — global numbering in the project (next free number from ai/specs/, active
   ai/changes/, the archive and deltas on other branches — sdd-check next-req). An ADDED number is provisional until
   /regent:archive: sdd-check renumber fixes a collision with a parallel branch. AC numbered within the REQ (AC-1, AC-2…),
@@ -26,8 +27,8 @@
 **Then** [expected result]
 
 **Acceptance Criteria:**
-- [ ] AC-1: [testable criterion]
-- [ ] AC-2: [testable criterion]
+- AC-1: [testable criterion]
+- AC-2: [testable criterion]
 
 **Notes:** [context, edge cases]
 
@@ -51,9 +52,9 @@
 **Then** [expected result — after the change]
 
 **Acceptance Criteria:**
-- [ ] AC-1: [criterion copied from the main spec] (unchanged)
-- [ ] AC-2: [changed criterion]
-- [ ] AC-4: [new criterion — next number in this REQ]
+- AC-1: [criterion copied from the main spec] (unchanged)
+- AC-2: [changed criterion]
+- AC-4: [new criterion — next number in this REQ]
 
 **Removed AC:** AC-3 — [reason] <!-- only when you remove an AC; otherwise delete the line -->
 **Was:** [1-2 sentences about the old behavior — for the reviewer, does not go into the main spec]

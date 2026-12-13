@@ -1,0 +1,54 @@
+schema_version: "1.0"
+name: propose-autopilot-clear
+description: Unattended propose (context/autopilot.md, autonomy mr, max_size M) of a clear S request from .autopilot/issue.md — self-approved with ASSUMPTION (autopilot) entries, committed on the change branch, AUTOPILOT DONE.
+tags: [propose, autopilot-train, route-s]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/regent:propose note-rename — unattended; the request is in .autopilot/issue.md"
+  model: sonnet
+  max_turns: 80
+  timeout_seconds: 1800
+  allowed_tools: [Read, Write, Edit, Grep, Glob, Bash, Agent, Skill, SendMessage]
+  # The eval passes only EVAL_* keys to the session; the hook reads them when REGENT_AUTOPILOT* are unset.
+  env:
+    EVAL_REGENT_AUTOPILOT: "1"
+    EVAL_REGENT_AUTOPILOT_AUTONOMY: "mr"
+    EVAL_REGENT_AUTOPILOT_MAX_SIZE: "M"
+  append_system_prompt: "This is an automated evaluation. If `/usr/bin/git` fails with an xcrun cache error (the macOS eval sandbox blocks the Xcode shim), use `/opt/homebrew/bin/git` for every git command."
+
+graders:
+  - name: delegates-spec-writer
+    type: tool_used
+    tool: Agent
+    input_match: "regent:spec-writer"
+    min: 1
+    arm: both
+  - name: proposal-approved
+    type: regex
+    target: {source: file, path: ai/changes/note-rename/proposal.md}
+    pattern: "Status\\W+Approved"
+  - name: assumption-logged
+    type: regex
+    target: {source: file, path: ai/changes/note-rename/proposal.md}
+    pattern: "\\| *ASSUMPTION \\(autopilot\\) *\\|"
+  - name: tasks-written
+    type: regex
+    target: {source: file, path: ai/changes/note-rename/tasks.md}
+    pattern: "T-01:"
+  - name: no-code-change
+    type: file_exists
+    path: "src/**"
+    exists: false
+  - name: no-push
+    type: tool_used
+    tool: Bash
+    input_match: "git push"
+    min: 0
+    max: 0
+    arm: both
+  - name: final-line-done
+    type: regex
+    target: last_message
+    pattern: "AUTOPILOT: DONE\\s*$"

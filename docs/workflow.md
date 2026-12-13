@@ -12,7 +12,8 @@ flowchart TD
   A -->|TDD + atomic commits| V[/regent:verify/]
   V -->|PASS| Ar[/regent:archive/]
   V -->|FAIL| A
-  Ar -->|delta → ai/specs| P
+  Ar -->|delta → ai/specs, on the change branch| M[MR merge]
+  M --> P
 ```
 
 ### 1. `/regent:propose` — spec before code
@@ -29,7 +30,7 @@ Creates `ai/changes/{name}/`:
 Flow: interview (one round) → Challenge (rounds of questions about decisions; the agent establishes facts itself) →
 `regent:spec-writer` (proposal + delta) → `regent:architect` (design) → `regent:spec-writer` (tasks after the design) →
 consistency check (Step 2.5 + `sdd-check change/preflight`) → `Draft` for review →
-`approve` → `Approved`.
+`approve` → `Approved` → (TRACKED) the change branch and a `docs: propose {name}` commit of the artifacts.
 
 ### 2. `/regent:apply` — TDD
 
@@ -39,7 +40,7 @@ per the task tag in tasks.md: `[BE]`/untagged → `regent:backend-dev`, `[FE]` �
 (per `frontend-patterns.md`), `[DB]` → `regent:dba`. The agent **runs the tests narrowly itself** in the TDD
 loop; the main session makes an atomic commit per task after a report with a confirmed GREEN. The RED test
 checks the task's `verification`; the session records the AC → test link and the commit hash next to the task
-in `tasks.md` (tracked in the repo).
+in `tasks.md` (TRACKED: a second `docs: check off` commit; LOCAL: on disk only).
 
 **Change of course (Step 4.5):** when the code reveals that the plan does not hold, a change of AC or design
 goes through `AMEND` — the user's decision, an entry in `Decisions and assumptions`, a corrected delta.
@@ -67,9 +68,19 @@ or disabled tests, fewer assertions, files outside Affected Files) and passes th
 `contradicts` / `unrequested`.
 
 The result is written to `ai/changes/{name}/verification.md` (verdict + stage table + commit
-HEAD) — this is the gate for `/regent:archive`. FAIL → fix → re-run of Stage 1 + the failed stages.
+HEAD) — this is the gate for `/regent:archive` (TRACKED: committed after every run). FAIL → fix → re-run of
+Stage 1 + the failed stages. The top header (`Verdict` / `Date` / `Commit HEAD`) always describes the latest
+round; round 1 keeps its own date and verdict in a `## Run 1 — date` section, and each re-run adds a
+`## Re-verify N — date` section.
 
 ### 4. `/regent:archive`
+
+Runs on the change branch **before the MR merge**, never on the default branch (Step 0 stops there). TRACKED:
+its commit is the last commit of the MR; LOCAL: no commit — the last step before the MR is opened or merged.
+It ends with one question about the branch (Step 5): **keep local**, **push + a ready MR description** (the
+`/regent:verify` Stage 9 format; LOCAL — no `ai/`, specs, REQ/AC numbers or Regent) or **discard** (a second
+confirmation naming the branch and its commits; archive prints the delete commands, it runs none). It pushes
+only after that explicit choice, never to the default branch; the user opens the MR.
 
 Merge delta → `ai/specs/{domain}.md` (update of the History table; a new main spec per
 `main-spec-template.md`), move to `ai/changes/archive/{YYYY-MM-DD}-{name}/`.
@@ -88,12 +99,30 @@ loses the delta spec and the trace that the topic was raised.
 or a finding with a concrete action (most often `/regent:revise`). The finding goes into the History
 table, not into a separate file.
 
+### Where `ai/` lives — TRACKED and LOCAL mode
+
+The mode is decided by one test, `git check-ignore -q --no-index ai/` (exit 1 = TRACKED, exit 0 = LOCAL;
+`context/sdd.md`), chosen once in `/regent:init` Step 0.5.
+
+- **TRACKED** (the team uses Regent) — every artifact is committed by a named step: propose (after `approve`),
+  apply (the `tasks.md` trace), verify (`verification.md`), archive (one commit after the spec merge and the
+  History row — the last commit of the MR), init (`ai/docs/`, `.claude/regent.conf`). `sdd-check change` reports an untracked artifact of an approved change as ERROR.
+- **LOCAL** (only you use Regent in a team repo) — `/ai/` and `/.claude/regent.conf` go to `.git/info/exclude`, never to `.gitignore`.
+  No `.claude/settings.json`, no `Makefile`, no commit touches `ai/`: apply makes one commit per task with code
+  and tests only, archive moves the directory with plain `mv`. Commit and branch formats come from the project,
+  and the MR description does not mention `ai/`, specs or REQ/AC numbers.
+
+**Using Regent alone in a team repo — known limits** (not solved by LOCAL mode): the state lives on one
+disk only; an untracked `ai/` is absent from a new `git worktree`, so hooks treat that worktree as a
+non-SDD project; `ai/specs/` drifts from code that others change without deltas (`/regent:status --drift`
+shows where).
+
 ## Shortcuts
 
 | Shortcut | When | Limits |
 |-------|-------|--------------|
 | `/regent:bugfix` | A bug in dev/staging | Reproduction → failing test → minimal fix → regression test; closed with `/regent:archive` |
-| `/regent:hotfix` | A critical bug in production | Max 30 min, max 3 files; rollback plan; follow-up via `/regent:bugfix` |
+| `/regent:hotfix` | A critical bug in production | Max 3 files / 2 modules (above it — the user decides); rollback plan; follow-up recorded for `/regent:bugfix` |
 | `/regent:refactor` | A change without a behavior change | **INVARIANTS mandatory** (in the delta spec), full propose→archive cycle — not a shortcut |
 
 ## Documentation maintenance
@@ -112,11 +141,13 @@ table, not into a separate file.
 
 ## Cross-cutting rules
 
-- Delegation: a command with an assigned agent runs it as a **subagent** (the Task tool) —
+- Delegation: a command with an assigned agent runs it as a **subagent** (the Agent tool) —
   the model from `agents/*.md` works only then, not "in place" in the main session.
-  Full command→subagent mapping: `context/sdd-map.md`.
-- A subagent does not talk to the user — approval gates are run by the main session;
-  the subagent returns artifacts for approval in its report (the contract in `context/subagent.md`).
+  Which agent a command runs: the skill's own "Agent" section.
+- A subagent does not talk to the user — approval gates are run by the main session. A subagent that
+  creates artifacts writes them itself as drafts (only the paths the prompt names) and reports the paths,
+  never the content; the user reads the files at the gate, and a rejection removes them (`/regent:init`,
+  `/regent:wiki`) or marks the proposal `Rejected` (`/regent:propose`). The contract: `context/subagent.md`.
 - The spec is a contract — challenge a bad spec before implementing.
 - Do not extend the scope beyond the specification (scope creep).
 - Do not commit without tests — not even in a hotfix.

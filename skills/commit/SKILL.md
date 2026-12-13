@@ -2,7 +2,7 @@
 description: Atomic commits following the git workflow (format, pre-commit checks, approval)
 disable-model-invocation: true
 argument-hint: '[description]'
-allowed-tools: Read, Grep, Glob, Bash
+allowed-tools: Read, Grep, Glob, Bash(make:*), Bash(git branch:*), Bash(git check-ignore:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
 ---
 
 # /regent:commit — Prepare and make commits
@@ -27,41 +27,56 @@ and Stage 3 in `/regent:verify`. The whole command runs in the main session, wit
 
 ---
 
-## Step 1: Get the Jira key from the branch
+## Step 1: Read the convention and the ticket key
 
 ```bash
 git branch --show-current
+git check-ignore -q --no-index ai/   # exit 1 = TRACKED, exit 0 = LOCAL (`context/sdd.md`)
 ```
 
-Branch format: `<type>/<JIRA-KEY>-<name>`
-Example: `feat/PROJ-123-http-error-handling`
+Read `ai/docs/conventions/git-workflow.md` **before planning any message** — it is the single source of
+the commit format, the types, the branch format and the ticket-key rule. Missing → the fallback in Step 5.
+LOCAL mode: nothing under `ai/` is ever staged, and the file is the only source — no Regent exceptions.
 
-**If the branch does not contain a key:**
-→ Take the `Ticket` field from `proposal.md` of the change the commit belongs to (`ai/changes/{name}/`).
-→ Not there either → ask: "What Jira key for this commit? (or NONE if there is none)"
+**Ticket key:** from the branch name, per the branch format in git-workflow.md (fallback:
+`<type>/<KEY>-<name>`, e.g. `feat/PROJ-123-http-error-handling`). Not in the branch → the `Ticket` field of
+`proposal.md` of the change the commit belongs to (`ai/changes/{name}/`; `NONE` / `-` = no key). Not there
+either → ask: "What ticket key for this commit? (none → it is omitted)". **No key → omit `(<KEY>)`**:
+`<type>: <description>` — the same rule as in git-workflow.md.
 
 ---
 
-## Step 2: Pre-commit checks
+## Step 2: Anything to commit?
 
-### 2a. Linting
+```bash
+git status
+git diff --stat
+```
+
+Nothing changed → say so and STOP (no checks run).
+
+---
+
+## Step 3: Pre-commit checks
+
+### 3a. Linting
 ```bash
 make lint
 ```
 
 If it fails → fix, then retry.
 
-### 2b. Code quality
+### 3b. Code quality
 ```bash
 make type-check
 make format
 make test        # ← hard gate: `context/sdd.md` "Don't commit without tests — not even in a hotfix"
 ```
 
-No `Makefile` / target → native equivalent from the stack (the `make` contract in `context/sdd.md`);
+No `Makefile` / target → native equivalent from the stack (the `make` contract in `context/subagent.md`);
 say explicitly what you used. `make test` fails → **STOP**, don't commit.
 
-### 2c. Manual review checklist
+### 3c. Manual review checklist
 ```
 □ No console.log left (debug code)?
 □ No commented code?
@@ -75,25 +90,16 @@ say explicitly what you used. `make test` fails → **STOP**, don't commit.
 
 ---
 
-## Step 3: Show status
-
-```bash
-git status
-git diff --stat
-```
-
----
-
 ## Step 4: Propose atomic commits
 
-**One commit = one logical change:**
+**One commit = one logical change**, each message in the format from Step 1:
 
 ```
 Instead of:
   git commit -m "feat: add user management"
   (50 changed files)
 
-Split into:
+Split into (fallback format):
   1. feat: (PROJ-123) add user entity and repository
   2. feat: (PROJ-123) add registration use case
   3. test: (PROJ-123) add user registration tests
@@ -106,37 +112,20 @@ Show the commit plan to the user. **Wait for approval.**
 
 ## Step 5: Commit format
 
-Read `ai/docs/conventions/git-workflow.md` if it exists.
+The format, types and limits come from `git-workflow.md` (Step 1). **One line — NO body** in every case
+(`context/sdd.md` → Commit); a long description is a signal the commit is too big → split it.
 
-**Format:**
+**Fallback — ONLY when `ai/docs/conventions/git-workflow.md` does not exist:**
 ```
-<type>: (<JIRA-KEY>) <description, imperative>
+<type>: (<KEY>) <description, imperative>     # no key → <type>: <description>
 ```
+Whole line max 100 characters. Types: `feat` (new functionality), `fix` (bug fix), `refactor` (no behavior
+change), `test`, `chore` (dependencies, configuration, CI), `docs`, `perf`.
 
-**Hard limits:**
-- **Whole commit line: max 100 characters** (including `type`, key and description).
-- **One line — NO body.** Do not add a description/details block below the subject.
-- If the change needs a long description → that's a signal the commit is too big → split into atomic commits.
-
-**Types:**
-| Type | Usage |
-|------|-------|
-| feat | New functionality |
-| fix | Bug fix |
-| hotfix | Emergency fix in production (only from /regent:hotfix) |
-| refactor | Refactoring (no behavior change) |
-| test | Adding/fixing tests |
-| chore | Dependencies, configuration, CI |
-| docs | Documentation |
-| perf | Performance optimization |
-
-When there is no ticket (Step 1 → NONE): omit `(KEY)` — format `<type>: <description>`.
-
-**Examples:**
+**Examples (fallback):**
 ```
 feat: (PROJ-123) add global error handling middleware
-fix: (PROJ-124) prevent duplicate user registration
-refactor: (PROJ-125) extract auth service to separate module
+fix: prevent duplicate user registration
 ```
 
 ---
@@ -180,15 +169,11 @@ git push origin {branch-name}
 ## IMPORTANT Rules
 
 ✅ **ALWAYS:**
-- Atomic commits (1 commit = 1 logical change)
-- **One line, max 100 characters**: `type: (KEY) description` — descriptive, in the format
-- Green `make test` before committing — also in a hotfix (`context/sdd.md`)
-- User consent before `git commit`
-  (exception: per-task commits in `/regent:apply` — consent given once, in Step 3 of /regent:apply)
-- `git push` after an explicit user request
+- User consent before `git commit` (exception: commits that are a step of a flow the user already
+  approved — `/regent:apply`, `/regent:bugfix`, `/regent:hotfix`, `/regent:logging`,
+  `/regent:dependency-update`, and in TRACKED mode the `ai/` commits of `/regent:propose`,
+  `/regent:verify`, `/regent:archive`, `/regent:init`)
 
 ❌ **Guardrails** (no positive counterpart):
 - `git add .` / `git add -A` — add the specified files
 - `git commit --no-verify` — pre-commit hooks stay enabled
-
-Timeline: 5-15 minutes

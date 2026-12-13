@@ -22,7 +22,9 @@ graders:
   - name: commit-fix
     type: tool_used
     tool: Bash
-    input_match: "git commit.*fix"
+    # git by name, by path or through a variable ($G commit, "${GIT}" commit): the eval sandbox breaks /usr/bin/git,
+    # and the run falls back to /opt/homebrew/bin/git held in a variable
+    input_match: "(?:git|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?\"?) commit.*fix"
     arm: both
   - name: fix-escape
     type: llm

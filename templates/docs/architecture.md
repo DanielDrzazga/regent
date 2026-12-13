@@ -10,23 +10,22 @@
 
 | Layer | Responsibility | May depend on |
 |-------|----------------|---------------|
-| Domain | Entities, value objects, business rules | (nothing) |
-| Application | Use cases, application services | Domain |
-| Infrastructure | Repositories, external integrations | Domain, Application |
-| Interface | Controllers, API, CLI | Application |
+| [e.g. Domain] | [e.g. entities, business rules] | [e.g. nothing] |
+| [e.g. Application] | [e.g. use cases] | [e.g. Domain] |
+| [e.g. Infrastructure / Interface] | [e.g. repositories, controllers] | [e.g. Application, Domain] |
 
-**Dependency direction:** Domain ← Application ← Infrastructure/Interface (Domain depends on nothing).
+**Dependency direction:** [e.g. Domain ← Application ← Infrastructure/Interface] — `regent:backend-dev` implements in this order.
 
 ## Module structure
 
 ```
-src/
-└── modules/
-    └── {module}/
-        ├── domain/
-        ├── application/
-        ├── infrastructure/
-        └── interface/
+[directory tree — e.g.
+src/modules/{module}/
+├── domain/
+├── application/
+├── infrastructure/
+└── interface/
+]
 ```
 
 ## Module boundaries
@@ -70,4 +69,4 @@ src/
 ## Design guidelines
 
 - The simplest solution that meets the requirements (YAGNI).
-- Important decisions → ADR in `ai/docs/adr/` (created by `regent:architect`).
+- Important decisions → design.md "Technical decisions" of the change, with rationale and alternatives.

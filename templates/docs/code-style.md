@@ -23,12 +23,13 @@
 ## Quality rules
 
 - A function does ONE thing (SRP).
-- Max 3 levels of nesting.
+- [e.g. Max 3 levels of nesting]
 - No dead code / commented-out code.
-- No `console.log` / debug in commits.
+- No debug output (e.g. `console.log`) in commits.
 - Error handling complete and typed (→ `exception-patterns.md`).
 - No duplicated logic (DRY).
 - Reuse before implementing — check whether a helper/util/pattern already exists.
+- Code comments: [language of the existing comments — e.g. English].
 
 ## Imports
 

@@ -17,8 +17,8 @@
 **Then** [expected result]
 
 **Acceptance Criteria:**
-- [ ] AC-1: [testable criterion]
-- [ ] AC-2: [testable criterion]
+- AC-1: [testable criterion]
+- AC-2: [testable criterion]
 
 **Notes:** [context, edge cases]
 

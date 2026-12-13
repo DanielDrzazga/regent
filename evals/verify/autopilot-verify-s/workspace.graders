@@ -1,0 +1,6 @@
+# Workspace graders — scored by scripts/eval-score.sh after the run (docs/evals.md → Workspace graders).
+# <name>: <command> — passes when the command, run in the run's workspace, exits 0 with empty stdout.
+# TRACKED mode, unattended: verification.md (and a FAIL's Fixes round) committed on the change branch, main untouched.
+ai-committed: git status --porcelain -- ai/
+on-change-branch: test "$(git rev-parse --abbrev-ref HEAD)" = regent/ui-search
+main-untouched: test "$(git rev-list --count main)" = 1

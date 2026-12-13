@@ -1,8 +1,9 @@
 ---
 name: backend-dev
 description: >
-  Implements backend features: APIs, business logic, database operations, integrations.
-  Follows TDD approach and project conventions. Use for all backend implementation tasks.
+  Regent SDD subagent — use only when a /regent: command delegates it; not for general use. Delegated
+  by: /regent:apply, /regent:bugfix, /regent:hotfix, /regent:dependency-update. Implements backend
+  code test-first.
 model: sonnet
 effort: medium
 tools: Read, Edit, Write, Grep, Glob, Bash
@@ -50,17 +51,17 @@ is run by the main session at the gates (`/regent:verify`).
 3. 🔵 REFACTOR — Improve the code, run the tests again — they must still pass
 ```
 
+## Refactor tasks (the task references `INV-n`)
+
+- No behavior change: the existing tests pass **without modification** — run them before and after the step.
+- A failing test means revert the step, not edit the test. A test that must change (it checked the
+  implementation, not the behavior) → `OPEN QUESTIONS`.
+- No new RED test when existing tests cover the `INV`; an `INV` without a test → write a characterization
+  test that passes BEFORE the change.
+
 ## Implementation order
 
-```
-Domain (entities, value objects)
-    ↓
-Application (use cases, services)
-    ↓
-Infrastructure (repositories, external services)
-    ↓
-Interface (controllers, API endpoints)
-```
+The layer order from `ai/docs/patterns/architecture.md`; none defined → from the inside out (business rules first, entry points last).
 
 ## Code quality (priority!)
 
@@ -105,15 +106,17 @@ Interface (controllers, API endpoints)
 
 ```
 ## Completed tasks
-- [x] Task N: {name} — {1 sentence}
+(one block per task, in tasks.md order; T-NN is the id from tasks.md — the main session commits each block on its own)
 
-## Changed files
-- {path} (new/changed)
-
-## Test results
-- RED→GREEN: {which tests, result of the last run}
+### T-NN: {name} — {1 sentence}
+- Files: {path} (new/changed), … — exactly the files of THIS task's commit
+- Test command: {the narrow command you ran last, e.g. make test-unit PATTERN=user} — the main session re-runs it before the commit
+- Last run: {the runner's last summary line, copied verbatim}
+- RED→GREEN: {the test that failed first for the expected reason, then passed}
 - AC → test: {REQ-012/AC-2 → tests/users.test.ts › rejects duplicate email}
-- lint/type-check: PASS/FAIL
+
+## Lint / type-check
+- PASS/FAIL
 
 ## OPEN QUESTIONS
 - {ambiguities requiring a decision — or "none"}

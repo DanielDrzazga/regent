@@ -6,7 +6,7 @@
 |-------|-------|
 | Type | feature / refactor / bugfix |
 | Ticket | [KEY from the tracker or NONE] |
-| Status | Draft / Approved / Rejected |
+| Status | Draft / Approved / Rejected / Abandoned (set by `/regent:archive --abandon`) |
 | Created | YYYY-MM-DD |
 | Author | [who proposed it] |
 
@@ -71,7 +71,9 @@ Acceptance criteria live in the delta: `specs/{domain}.md` → `REQ-NNN/AC-n` (s
      entry; record only what changes AC, design or scope.
      DECISION   — user's resolution (Challenge rounds, OPEN QUESTIONS in /regent:apply)
      ASSUMPTION — agent's default choice that nobody confirmed (visible at Draft review)
-     AMEND      — change to the approved plan during /regent:apply (what, why; user consent) -->
+     AMEND      — change to the approved plan during /regent:apply (what, why; user consent)
+     Table hygiene: append a new row directly under the last one — a blank line ends the table and the
+     row after it renders as text; write a "|" inside a cell (also inside `code`) as "\|". -->
 
 | Date | Type | Issue | Resolution |
 |------|------|-------|------------|
@@ -80,7 +82,7 @@ Acceptance criteria live in the delta: `specs/{domain}.md` → `REQ-NNN/AC-n` (s
 
 ---
 
-*Add the section below ONLY when `/regent:propose` (Step 1b′ Challenge) raised objections.
+*Add the section below ONLY when `/regent:propose` (Step 1c Challenge) raised objections.
 No objections → skip the whole section, do not write "none".*
 
 ## Objections

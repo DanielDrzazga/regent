@@ -4,6 +4,7 @@
 # Usage: bash scripts/tests/sync-bin.test.sh      (exit code 0 = all green)
 
 set -u
+unset $(compgen -e | grep -E '^(EVAL_)?REGENT_')   # the caller's Regent environment never reaches a test
 HOOK="$(cd "$(dirname "$0")" && pwd)/../hooks/sync-bin.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/sync-bin.XXXXXX")
 trap 'rm -rf "$T"' EXIT

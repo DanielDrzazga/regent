@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # session-tokens.sh — token usage of a Claude Code session, broken down by prompt (read-only).
 #
-# Reads the transcript ~/.claude/projects/<project>/<session>.jsonl (+ subagents from <session>/subagents/)
+# Reads the transcript <config>/projects/<project>/<session>.jsonl (+ subagents from <session>/subagents/),
+# <config> = $CLAUDE_CONFIG_DIR or ~/.claude; REGENT_TRANSCRIPTS overrides <project> — as in scripts/usage.sh
 # and sums message.usage of every API call. Calls are deduplicated by message.id
 # (one model response may be written in several lines with the same usage).
 #
@@ -23,15 +24,17 @@
 
 set -u
 
-usage() { sed -n '2,21p' "$0" | sed -E 's/^# ?//'; exit 2; }
+usage() { sed -n '2,22p' "$0" | sed -E 's/^# ?//'; exit 2; }
 command -v jq >/dev/null || { echo "ERROR jq not found (brew install jq)"; exit 2; }
 
-PROJECTS="$HOME/.claude/projects"
+# The transcript directory exactly as scripts/usage.sh resolves it: Claude Code names a project's directory
+# after its path, every non-alphanumeric character a "-" (on Windows the path is C:\... — `pwd -W` in Git Bash).
+PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 arg="${1:-}"
 case "$arg" in
   -h|--help) usage ;;
   "")
-    dir="$PROJECTS/$(pwd | sed 's/[^A-Za-z0-9]/-/g')"
+    dir=${REGENT_TRANSCRIPTS:-$PROJECTS/$( (pwd -W 2>/dev/null || pwd) | sed 's/[^A-Za-z0-9]/-/g')}
     file=$(ls -t "$dir"/*.jsonl 2>/dev/null | head -1)
     [ -n "$file" ] || { echo "ERROR no transcripts in $dir"; exit 2; } ;;
   *.jsonl) file="$arg" ;;

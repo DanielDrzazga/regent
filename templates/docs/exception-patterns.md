@@ -6,18 +6,17 @@
 
 | Exception | When | HTTP status |
 |-----------|------|-------------|
-| [e.g. `DomainError`] | Business rule violation | 422 / 400 |
-| [e.g. `NotFoundError`] | Resource does not exist | 404 |
-| [e.g. `ValidationError`] | Invalid input data | 400 |
-| [e.g. `UnauthorizedError`] | No authorization | 401 / 403 |
+| [e.g. `DomainError`] | [e.g. business rule violation] | [e.g. 422] |
+| [e.g. `NotFoundError`] | [e.g. resource does not exist] | [e.g. 404] |
+| [e.g. `ValidationError`] | [e.g. invalid input data] | [e.g. 400] |
 
 ## Rules
 
 - Throw **typed** domain exceptions, not a generic `Error`.
-- Domain exceptions in `domain/`/`application/`; mapping to HTTP in `interface/`.
+- [e.g. Domain exceptions in `domain/`/`application/`; mapping to HTTP in `interface/`]
 - A global handler maps exceptions → response (code + safe message).
 - **Do not expose** internal details/stack trace in the response to the client.
-- Log errors with `technical()` + `error` with `{ message, stack, code }` (→ `logging-patterns.md`).
+- Log errors with the error object, per `logging-patterns.md`.
 
 ## Global handler
 
@@ -26,11 +25,6 @@
 
 ## Error response format
 
-```json
-{
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "Safe message for the client"
-  }
-}
+```
+[e.g. { "error": { "code": "VALIDATION_ERROR", "message": "Safe message for the client" } }]
 ```

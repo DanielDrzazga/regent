@@ -1,6 +1,6 @@
 {
   "name": "regent",
-  "version": "1.4.1",
+  "version": "2.0.0",
   "description": "Regent — SDD framework for Claude Code: propose → apply → verify → archive skills, role agents and validation scripts",
   "author": {
     "name": "Daniel Drzazga",
@@ -8,5 +8,77 @@
   },
   "homepage": "https://github.com/DanielDrzazga/regent",
   "repository": "https://github.com/DanielDrzazga/regent",
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "userConfig": {
+    "sdd_dir": {
+      "type": "string",
+      "title": "Default SDD directory",
+      "description": "Where the SDD artifacts (docs/, specs/, changes/, wiki/) live in a project whose .claude/regent.conf sets no dir — and the first answer /regent:init offers. A relative path: ai, .ai, docs/sdd. Default ai. A project's dir in .claude/regent.conf wins; REGENT_SDD_DIR, when set, wins over both.",
+      "default": "ai"
+    },
+    "language": {
+      "type": "string",
+      "title": "Default artifact language",
+      "description": "The language of artifact prose (proposal, specs, design, tasks, verification, wiki) in a project whose .claude/regent.conf sets no language — and the first answer /regent:init offers. A code like en, pl, pt-BR; code and structural tokens stay English. Default en. A project's language in .claude/regent.conf wins; REGENT_LANGUAGE, when set, wins over both.",
+      "default": "en"
+    },
+    "boards_dir": {
+      "type": "directory",
+      "title": "Board directory",
+      "description": "Where the HTML boards of your projects go. Empty = ~/.cache/regent/boards. The REGENT_BOARDS variable, when set, wins."
+    },
+    "dashboard": {
+      "type": "boolean",
+      "title": "Refresh the board in the background",
+      "description": "The plugin's hooks rebuild the HTML board of an SDD project after every turn and fetch the price list once a day. Off = neither runs; /regent:dashboard still builds the board on demand. REGENT_DASHBOARD, when set, wins.",
+      "default": true
+    },
+    "pricing_fetch": {
+      "type": "boolean",
+      "title": "Fetch the price list",
+      "description": "Refresh the Claude API price list once a day for the cost estimates. Off = no network from the plugin; the shipped list is used. REGENT_PRICING_FETCH, when set, wins.",
+      "default": true
+    },
+    "usage_md": {
+      "type": "boolean",
+      "title": "Write usage.md on archive",
+      "description": "/regent:archive writes the change's usage (tokens, runs, cost) to usage.md — with the commit author a per-person work record, so off by default. REGENT_USAGE_MD, when set, wins. A project's usage_md=off in .claude/regent.conf turns it off there.",
+      "default": false
+    },
+    "board_idle": {
+      "type": "number",
+      "title": "Board: idle days",
+      "description": "Days without activity (a commit, a file edit, a run) after which a card of the board warns; 0 = never. REGENT_BOARD_IDLE, when set, wins. A project's board_idle in .claude/regent.conf overrides it.",
+      "default": 7,
+      "min": 0
+    },
+    "board_branches": {
+      "type": "boolean",
+      "title": "Board: changes on other branches",
+      "description": "Cards for the changes of other local branches and worktrees. Off = none, and no git call for them. REGENT_BOARD_BRANCHES, when set, wins. A project's board_branches in .claude/regent.conf overrides it.",
+      "default": true
+    },
+    "board_overlap": {
+      "type": "boolean",
+      "title": "Board: overlap of active changes",
+      "description": "Show which active changes touch the same files or requirements (sdd-check.sh overlap). Off = no overlap. REGENT_BOARD_OVERLAP, when set, wins. A project's board_overlap in .claude/regent.conf overrides it.",
+      "default": true
+    },
+    "board_editor": {
+      "type": "string",
+      "title": "Board: editor of the file links",
+      "description": "The editor the file tabs of the board open in: vscode, cursor, idea, phpstorm, webstorm, or none (no link); anything else = vscode. REGENT_BOARD_EDITOR, when set, wins.",
+      "default": "vscode"
+    },
+    "board_ticket_url": {
+      "type": "string",
+      "title": "Board: ticket address",
+      "description": "The http(s) address of a ticket with {id} for its key (https://jira.example.com/browse/{id}): the Ticket of proposal.md becomes a link. Empty = no link. REGENT_BOARD_TICKET_URL, when set, wins. A project's board_ticket_url in .claude/regent.conf overrides it."
+    },
+    "board_commit_url": {
+      "type": "string",
+      "title": "Board: commit address",
+      "description": "The http(s) address of a commit with {sha} for its hash: the task commits become links. Empty = derived from the origin remote (github.com: GitHub style, any other host: GitLab style /-/commit/); none = no links. REGENT_BOARD_COMMIT_URL, when set, wins. A project's board_commit_url in .claude/regent.conf overrides it."
+    }
+  }
 }

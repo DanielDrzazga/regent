@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Regent boards</title>
+<link rel="icon" id="favicon" href="data:,">
+<script>try { var t = localStorage.getItem("regent-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}</script>
+<!--
+  Regent boards: the home page across projects. Static page, no server and no dependencies: scripts/dashboard.sh
+  writes index.js next to it (a line per board in this directory) and copies dashboard-lib.js here; the page reads
+  index.js every POLL_MS and the data.js of each board whose signature changed, and counts with the board's logic.
+-->
+<style>
+/* The home page of the regent's register: the same tokens as the board (docs/dashboard-design.md) — ledger paper,
+   iron-gall ink, seal violet for what waits on you, ruled blue for links and focus; borders only. */
+:root {
+  --paper: #f5f4ef; --leaf: #ffffff; --well: #ecebe5;
+  --rule: rgba(29, 27, 50, .12); --rule-soft: rgba(29, 27, 50, .07); --rule-strong: rgba(29, 27, 50, .24);
+  --ink: #1d1b2c; --ink-2: #464458; --ink-3: #636176; --ink-4: #8b899a;
+  --seal: #5b3aa6; --ruled: #2c5aa8; --ochre: #935f08; --redpencil: #b3261e;
+  --serif: "Iowan Old Style", "Charter", "Sitka Text", Cambria, ui-serif, Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+  --t-cap: 11px; --t-meta: 12px; --t-body: 13px; --t-lead: 15px; --t-h: 17px; --t-title: 22px;
+  --r-tag: 3px; --r-ctl: 6px; --r-sheet: 12px;
+  --gutter-l: max(16px, env(safe-area-inset-left, 0px)); --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #13121a; --leaf: #1b1a24; --well: #24222f;
+    --rule: rgba(236, 234, 255, .10); --rule-soft: rgba(236, 234, 255, .06); --rule-strong: rgba(236, 234, 255, .20);
+    --ink: #ecebf3; --ink-2: #c0bece; --ink-3: #9a98ad; --ink-4: #737186;
+    --seal: #b9a3f3; --ruled: #8db0f1; --ochre: #e2a94f; --redpencil: #f17f74;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #13121a; --leaf: #1b1a24; --well: #24222f;
+  --rule: rgba(236, 234, 255, .10); --rule-soft: rgba(236, 234, 255, .06); --rule-strong: rgba(236, 234, 255, .20);
+  --ink: #ecebf3; --ink-2: #c0bece; --ink-3: #9a98ad; --ink-4: #737186;
+  --seal: #b9a3f3; --ruled: #8db0f1; --ochre: #e2a94f; --redpencil: #f17f74;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: var(--t-body)/1.5 var(--sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+button { font: inherit; color: inherit; cursor: pointer; }
+code, .mono { font-family: var(--mono); font-size: .92em; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--ruled); outline-offset: 2px; }
+.masthead { background: var(--leaf); border-bottom: 1px solid var(--rule); padding: 14px var(--gutter-r) 16px var(--gutter-l); display: grid; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.brand h1 { margin: 0; display: flex; align-items: center; gap: 8px; font: 600 var(--t-cap)/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+.brand h1 svg { width: 22px; height: 22px; flex: none; display: block; }
+.brand .sep { color: var(--ink-4); }
+.brand .proj { font: 600 var(--t-lead)/1.2 var(--sans); color: var(--ink); }
+.lede { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; }
+.summary { margin: 0; font: 400 var(--t-title)/1.3 var(--serif); color: var(--ink-2); flex: 1 1 auto; }
+.summary b { color: var(--ink); font-weight: 600; font-variant-numeric: lining-nums tabular-nums; }
+.summary .wait { color: var(--seal); }
+.stamp { margin-left: auto; color: var(--ink-3); font: var(--t-cap)/1.4 var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { .summary { font-size: 19px; } .stamp { margin-left: 0; } }
+main { padding: 24px var(--gutter-r) 56px var(--gutter-l); display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+.notice { background: var(--leaf); border: 1px solid var(--rule); border-radius: var(--r-sheet); padding: 20px 24px; }
+.notice h2 { margin: 0 0 6px; font: 600 var(--t-h)/1.3 var(--serif); }
+.move h2, .projects h2 { margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; font: 600 var(--t-h)/1.25 var(--serif); }
+.move h2 span { font: 600 var(--t-cap)/18px var(--sans); min-width: 20px; padding: 0 6px; border-radius: 9px; background: var(--seal); color: var(--leaf); text-align: center; font-variant-numeric: tabular-nums; align-self: center; }
+.move ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+/* the docket across projects: project, change, what to do, the command */
+.move li { position: relative; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1.7fr) auto; gap: 4px 16px; align-items: start; padding: 9px 0 9px 16px; border-bottom: 1px solid var(--rule-soft); }
+.move li::before { content: ""; position: absolute; left: 1px; top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--seal); }
+.move li.bad::before { background: var(--redpencil); } .move li.warn::before { background: var(--ochre); }
+.move .proj { color: var(--ink-3); font-size: var(--t-meta); overflow-wrap: anywhere; padding-top: 1px; }
+.move .why { padding-top: 1px; }
+.move .who { font-weight: 600; overflow-wrap: anywhere; text-decoration: none; }
+.move .who:hover { color: var(--seal); }
+.move .why { color: var(--ink-3); font-size: var(--t-meta); }
+.move .why b { font-weight: 600; }
+.move .why.bad b { color: var(--redpencil); } .move .why.warn b { color: var(--ochre); } .move .why.you b { color: var(--seal); }
+.cmd { font-family: var(--mono); font-size: var(--t-cap); line-height: 1.5; color: var(--ink-2); background: var(--well); border-radius: var(--r-ctl); padding: 3px 8px; overflow-wrap: anywhere; min-width: 0; }
+.copy { position: relative; border: 1px solid var(--rule); background: var(--leaf); border-radius: var(--r-ctl); padding: 3px 8px; font-size: var(--t-cap); color: var(--ink-2); white-space: nowrap; transition: border-color .12s, color .12s, transform .1s; }
+.copy::after { content: ""; position: absolute; inset: -6px -4px; }
+.copy:hover { color: var(--ink); border-color: var(--rule-strong); }
+.copy:active { transform: scale(.97); }
+@media (max-width: 900px) {
+  .move li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "proj proj" "who who" "why why" "cmd copy"; gap: 3px 8px; padding: 10px 0 11px 16px; }
+  .move .proj { grid-area: proj; } .move .who { grid-area: who; } .move .why { grid-area: why; } .move .cmd { grid-area: cmd; margin-top: 4px; } .move .copy { grid-area: copy; margin-top: 4px; }
+  .move li::before { top: 16px; }
+}
+/* projects: a ledger, one row per board; the stage columns carry the numbered nodes of the cycle rail */
+.tbl { overflow-x: auto; background: var(--leaf); border: 1px solid var(--rule); border-radius: var(--r-sheet); }
+table { border-collapse: collapse; width: 100%; font-size: var(--t-body); }
+th, td { text-align: left; padding: 10px 14px; border-top: 1px solid var(--rule-soft); vertical-align: top; }
+thead th { border-top: 0; border-bottom: 1px solid var(--rule); color: var(--ink-3); font-weight: 600; font-size: var(--t-cap); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; vertical-align: bottom; }
+thead th .node { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1.25px var(--rule-strong); font-size: 10px; letter-spacing: 0; color: var(--ink-3); vertical-align: 1px; }
+tbody tr:first-child td { border-top: 0; }
+td:first-child { min-width: 240px; width: 40%; }
+@media (max-width: 640px) { td:first-child { min-width: 0; width: auto; } }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.n.z { color: var(--ink-4); }
+td.n.w { color: var(--seal); font-weight: 600; }
+.pname { font-weight: 600; text-decoration: none; }
+.pname:hover { color: var(--ruled); }
+.path { display: block; color: var(--ink-3); font: var(--t-cap)/1.5 var(--mono); overflow-wrap: anywhere; margin-top: 2px; }
+.muted { color: var(--ink-3); }
+td .muted { font: var(--t-cap)/1.5 var(--mono); }
+@media (max-width: 640px) { .hide-s { display: none; } }
+@media (prefers-reduced-motion: reduce) { .copy { transition: none; } .copy:active { transform: none; } }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="brand"><h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7" style="fill: var(--ink)"/><path d="M9 23V9h7.5a4.5 4.5 0 0 1 0 9H9m7.5 0 5 5" fill="none" style="stroke: var(--paper)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Regent</h1><span class="sep" aria-hidden="true">/</span><span class="proj">Boards</span></div>
+  <div class="lede"><p class="summary" id="summary"></p><span class="stamp" id="stamp"></span></div>
+</header>
+<main id="main"><div class="notice"><h2>Loading boards…</h2></div></main>
+
+<script src="dashboard-lib.js"></script>
+<script>
+"use strict";
+const POLL_MS = 3000;
+// dir → { entry: the line of index.js, sig: the signature its data.js was read at, sum: projectSummary, error }
+const boards = {};
+let entries = [], loaded = false, busy = false, icon = null;
+const $ = (id) => document.getElementById(id);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const href = (dir, key) => encodeURIComponent(dir) + "/index.html" + (key ? "#" + new URLSearchParams({ c: key }) : "");
+
+function render() {
+  const rows = entries.map(e => ({ e, b: boards[e.dir] || {} }));
+  const sums = rows.filter(r => r.b.sum);
+  const active = sums.reduce((a, r) => a + r.b.sum.active, 0);
+  const moves = [];
+  for (const r of sums) for (const m of r.b.sum.moves) moves.push(Object.assign({ dir: r.e.dir, project: r.b.sum.project || r.e.project }, m));
+  moves.sort((a, b) => MOVE_RANK[a.kind] - MOVE_RANK[b.kind] || a.project.localeCompare(b.project) || a.name.localeCompare(b.name));
+  document.title = (moves.length ? `(${moves.length}) ` : "") + "Regent boards";
+  if (icon !== (moves.length > 0)) { icon = moves.length > 0; $("favicon").href = faviconHref(icon); }
+  $("summary").innerHTML = !entries.length ? "" : `<b>${plural(entries.length, "project", "projects")}</b>, <b>${plural(active, "active change", "active changes")}</b>` +
+    (moves.length ? `, <b class="wait">${moves.length} waiting for you</b>.` : ", none waiting for you.");
+  if (!entries.length) {
+    $("main").innerHTML = '<div class="notice"><h2>No boards yet</h2><p>A board appears here once it is built: open a Claude Code session in an SDD project, or run <code>/regent:dashboard</code> there.</p></div>';
+    return;
+  }
+  let h = "";
+  if (moves.length) {
+    h += `<section class="move" aria-label="Your move"><h2>Your move<span>${moves.length}</span></h2><ol>` + moves.map(m =>
+      `<li class="${esc(m.kind)}"><span class="proj">${esc(m.project)}</span><a class="who" href="${esc(href(m.dir, m.key))}">${esc(m.name)}</a>` +
+      `<span class="why ${m.kind}"><b>${esc(m.what)}</b>${m.how ? ", " + esc(m.how) : ""}</span>` +
+      `<code class="cmd">${esc(m.next)}</code><button class="copy" type="button" data-copy="${esc(m.next)}">Copy</button></li>`).join("") + "</ol></section>";
+  }
+  // projects with something waiting first, then by name
+  rows.sort((a, b) => (b.b.sum ? b.b.sum.moves.length : 0) - (a.b.sum ? a.b.sum.moves.length : 0) || a.e.project.localeCompare(b.e.project));
+  const num = (n, cls) => `<td class="n${n ? "" : " z"}${cls || ""}">${n}</td>`;
+  h += '<section class="projects" aria-label="Projects"><h2>Projects</h2><div class="tbl"><table><thead><tr><th>Project</th>' +
+    COLUMNS.map((c, i) => `<th class="n hide-s"><span class="node" aria-hidden="true">${i + 1}</span>${esc(c.label)}</th>`).join("") +
+    '<th class="n">Waiting</th><th class="n hide-s">Tasks</th><th class="n hide-s">Archived</th><th class="n" title="API-equivalent cost from the Claude Code transcripts on this machine: of the active changes, and of all changes">Cost</th><th class="n hide-s">Updated</th></tr></thead><tbody>' +
+    rows.map(({ e, b }) => {
+      const s = b.sum;
+      const name = `<a class="pname" href="${esc(href(e.dir))}">${esc((s && s.project) || e.project)}</a>${s && s.branch ? ` <span class="muted">${esc(s.branch)}</span>` : ""}<span class="path">${esc(e.path)}</span>`;
+      if (!s) return `<tr><td>${name}</td><td colspan="${COLUMNS.length + 5}" class="muted">${b.error ? "No data.js in this board — rerun dashboard.sh in the project." : "Loading…"}</td></tr>`;
+      const cost = s.cost.all ? `≈ ${esc(fusd(s.cost.active))} / ${esc(fusd(s.cost.all))}` : "";
+      return `<tr><td>${name}</td>` + COLUMNS.map(c => num(s.cols[c.id], " hide-s")).join("") + num(s.moves.length, s.moves.length ? " w" : "") +
+        `<td class="n hide-s">${s.total ? `${s.done} of ${s.total}` : ""}</td>` + `<td class="n hide-s">${s.archived}</td><td class="n" title="active / all">${cost}</td><td class="n hide-s">${esc(s.generated)}</td></tr>`;
+    }).join("") + "</tbody></table></div></section>";
+  $("main").innerHTML = h;
+}
+
+// The boards are read one at a time: data.js calls window.regentBoard, which belongs to the board being read.
+let cur = null;
+window.regentActive = function () { /* data.js checks that it exists; the files of a change are not read here */ };
+window.regentBoard = function (d) { if (cur) { boards[cur.dir] = { sig: cur.sig, sum: projectSummary(d) }; } };
+function readBoards(list) {
+  const e = list.shift();
+  if (!e) { busy = false; render(); return; }
+  cur = e;
+  const s = document.createElement("script");
+  s.src = encodeURIComponent(e.dir) + "/data.js?t=" + encodeURIComponent(e.sig);
+  s.onload = () => { s.remove(); cur = null; readBoards(list); };
+  s.onerror = () => { s.remove(); cur = null; boards[e.dir] = { sig: e.sig, error: true }; readBoards(list); };
+  document.head.appendChild(s);
+}
+let next = [];
+window.regentIndex = function (e) { if (e && e.dir) next.push(e); };
+function load() {
+  if (busy) return;
+  busy = true; next = [];
+  const s = document.createElement("script");
+  s.src = "index.js?t=" + Date.now();
+  s.onload = () => {
+    s.remove();
+    loaded = true; entries = next;
+    $("stamp").textContent = "Read at " + new Date().toLocaleTimeString();
+    for (const dir of Object.keys(boards)) if (!entries.some(e => e.dir === dir)) delete boards[dir];
+    const stale = entries.filter(e => !boards[e.dir] || boards[e.dir].sig !== e.sig);
+    if (!stale.length) { busy = false; render(); return; }
+    readBoards(stale);
+  };
+  s.onerror = () => {
+    s.remove(); busy = false;
+    if (!loaded) $("main").innerHTML = '<div class="notice"><h2>No index.js</h2><p>dashboard.sh writes it next to this page with every board it builds here.</p></div>';
+  };
+  document.head.appendChild(s);
+}
+
+function copy(text, el) {
+  const done = () => { el.textContent = "Copied"; setTimeout(() => (el.textContent = "Copy"), 1200); };
+  if (navigator.clipboard && window.isSecureContext !== false) navigator.clipboard.writeText(text).then(done, () => fallback());
+  else fallback();
+  function fallback() {
+    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done(); } catch (e) { /* nothing to do */ }
+    ta.remove();
+  }
+}
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-copy]");
+  if (c) copy(c.dataset.copy, c);
+});
+
+if (typeof projectSummary !== "function") {
+  $("main").innerHTML = '<div class="notice"><h2>Board files incomplete</h2><p>dashboard-lib.js is missing next to this page or older than it. Build any board again: <code>/regent:dashboard</code>.</p></div>';
+} else {
+  load();
+  setInterval(load, POLL_MS);
+}
+</script>
+</body>
+</html>

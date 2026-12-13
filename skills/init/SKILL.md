@@ -2,10 +2,12 @@
 description: SDD project initialization — fill ai/docs/ (stack, patterns, conventions) + Makefile
 disable-model-invocation: true
 argument-hint: '[--detect | --manual] [--model opus]'
-allowed-tools: Task, Read, Write, Edit, Grep, Glob, AskUserQuestion, SendMessage, Bash
+allowed-tools: Agent, Read, Write, Edit, Grep, Glob, AskUserQuestion, SendMessage, Bash(cat:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(head:*), Bash(git log:*), Bash(git ls-files:*), Bash(git check-ignore:*), Bash(git rev-parse:*), Bash(git add:*), Bash(git commit:*), Bash(rm -f ai/docs/.draft)
 ---
 
 # /regent:init — SDD project initialization
+
+**Language:** talk to the user in their language; code, identifiers, reports and delegation prompts are English; the prose of `ai/docs/` is in the artifact language from Step 0.5 (headings, field names and IDs stay English).
 
 **Goal:** Set up the project to work with the SDD Framework — fill `ai/docs/` based on the existing code or an interview.
 
@@ -26,14 +28,16 @@ Example:
 ## Agent (delegation — REQUIRED)
 
 Delegate scanning the repo and preparing the `ai/docs/` content to the `regent:architect` subagent
-(Task tool) **with `model: sonnet`** — the call's model overrides the agent's default. Describing a stack,
+(Agent tool) **with `model: sonnet`** — the call's model overrides the agent's default. Describing a stack,
 patterns and conventions that are in the code is reading and writing, not deep design, and `init` runs
 once per repo across many repos. `--model opus` → pass `model: opus` instead, for a repo the team
 marks as critical. Do not do it "in place" in the main session.
 
 **Contract:** `regent:architect` **writes the `ai/docs/` files itself** — the prompt names the paths —
-and reports only the paths with one sentence each; the main session presents the results (Step 4) and
-writes the `Makefile` and `.claude/settings.json` after approval. On `no` the main session removes the
+and reports only the paths with one sentence each. **Before the first delegation** the main session writes the
+marker `ai/docs/.draft` (`${CLAUDE_PLUGIN_ROOT}/skills/init/drafts.md` — read it now); until it is removed,
+`ai/docs/` is not accepted. The main session presents the results (Step 4) and,
+in TRACKED mode, writes the `Makefile` and `.claude/settings.json` and commits after approval. On `no` the main session removes the
 `ai/docs/` files the report lists. The interview in `--manual` mode is run by the main session, which
 passes the answers in the prompt.
 
@@ -42,26 +46,22 @@ passes the answers in the prompt.
 ## Step 0: Check whether ai/docs/ already exists
 
 ```
-If ai/docs/stack/technology.md exists and is not empty:
+If ai/docs/.draft exists (an init interrupted before acceptance):
+  → ask: review now / discard — procedure in drafts.md (discard keeps docs accepted before)
+Else if ai/docs/stack/technology.md exists and is not empty:
   → "Project already initialized. Use /regent:revise to update ai/docs/."
   → STOP (unless the user confirms reinitialization)
 ```
 
 ---
 
-## Step 0.5: `ai/` tracked in the repo
+## Step 0.5: SDD directory, artifact language, TRACKED or LOCAL
 
-`ai/` holds the SDD artifacts (`docs/`, `specs/`, `changes/` active and archived) and is tracked
-in the product repo as a whole, so the team sees every decision and the plan travels with the MR.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/init/settings.md` now and follow it: the SDD directory and the artifact
+language (written to `.claude/regent.conf`), then TRACKED or LOCAL. From here on every `ai/` is `<dir>/`.
 
-Check: `git check-ignore -q --no-index ai/` (`--no-index`: the result depends on ignore rules,
-not on whether anything in `ai/` is already tracked).
-
-- not ignored (exit 1) → continue. Note in the Step 4 result that the first real commit of `ai/`
-  happens in `/regent:apply` or `/regent:bugfix` together with the first task — this step only
-  writes files and commits nothing;
-- ignored (exit 0, usually by a global rule) → add `!/ai/` to the **project** `.gitignore` (a
-  pattern closer to the repo overrides `core.excludesfile` — standard git negation) and check again.
+LOCAL skips Step 3 (no `Makefile` — the `make` contract in `context/subagent.md` covers native commands) and
+the tracked part of Step 3.6 (no project `.claude/settings.json`; only the local attribution offer).
 
 ---
 
@@ -126,38 +126,8 @@ grep -rnE "TODO|FIXME|HACK" src/ 2>/dev/null | head -20
 
 If `--manual` or the repo is empty:
 
-### Round 1: Stack
-```
-1. Which runtime and language? (Node.js + TypeScript, Python, Go, ...)
-2. Which backend framework? (NestJS, Express, FastAPI, ...)
-3. Which database? (PostgreSQL, MySQL, MongoDB, ...)
-4. Package manager? (npm, pnpm, yarn)
-5. Does the project have a frontend? Which framework and bundler? (React+Vite, Next, Vue, ... / none)
-```
-
-If frontend = yes — a short follow-up round:
-```
-1. State management? (server-state + global client)
-2. Styling and component library?
-3. Component tests / browser E2E? (tools)
-```
-
-### Round 2: Architecture
-```
-1. Architecture type? (Modular Monolith, Microservices, Monolith)
-2. Layer structure? (Domain/Application/Infrastructure/Interface)
-3. DI container? (NestJS built-in, InversifyJS, manual)
-4. Error handling pattern? (custom exceptions, HTTP errors)
-```
-
-### Round 3: Conventions
-```
-1. File naming? (kebab-case, camelCase, PascalCase)
-2. Naming in code? (camelCase vars, PascalCase classes)
-3. Formatter/Linter? (Prettier, ESLint, ...)
-4. Git branching? (trunk-based, gitflow, ...)
-5. Commit format? (conventional commits, custom)
-```
+Ask the rounds from `${CLAUDE_PLUGIN_ROOT}/skills/init/interview.md` (read it once now): Stack (+ a frontend
+follow-up when there is one), Architecture, Conventions.
 
 **The interview is run by the MAIN SESSION — wait for the user's answers after each round,
 then pass the full set of answers to the `regent:architect` subagent.**
@@ -196,13 +166,14 @@ Based on detection or the interview, fill in:
     on every read and invites dumping implementation decisions there.
 
 **Fill from the templates** in `${CLAUDE_PLUGIN_ROOT}/templates/docs/` (one template = one `ai/docs/` file) — replace placeholders with detected values, do not copy placeholders.
+`[e.g. …]` is an example, never a default: a section with no evidence in the codebase (and no answer in the interview) is removed, not left as an example.
 
 > ❗ `logging-patterns.md`: do NOT scaffold logger code (that is the scope of `/regent:logging`, not `/regent:init`).
 > Logger detected → describe its path and API in the template. NOT detected → generate the file
 > with the status "to be implemented", so `/regent:logging` knows there is no standard.
 
 ### NOT generated by /regent:init (optional, authored):
-- `ai/docs/observability/` (Kibana dashboards/alerts, `maintenance.md`) — too environment-specific
+- `ai/docs/observability/` (dashboards and alerts, `maintenance.md`) — too environment-specific
   (index patterns, Slack webhooks). Created manually when needed. If it exists,
   `logging-patterns.md` should link to it ("Synchronization with observability" section).
 
@@ -210,7 +181,7 @@ Based on detection or the interview, fill in:
 
 ## Step 3: Generate the Makefile
 
-Based on the detected stack, copy and fill the matching template:
+LOCAL mode (Step 0.5) → skip this step. Based on the detected stack, copy and fill the matching template:
 
 | Stack | Template |
 |---|---|
@@ -242,17 +213,36 @@ this project too — with no entry in its `.claude/settings*.json` and without a
 
 ## Step 3.6: Regent as the project's team harness
 
-The project declares Regent in its committed `.claude/settings.json`, so every teammate who trusts the
+LOCAL mode (Step 0.5) → only **"LOCAL: attribution"** at the end of this step. The project declares Regent in its committed `.claude/settings.json`, so every teammate who trusts the
 repo folder is offered the marketplace and the plugin — the harness travels with the repo, not with one
 machine. Source: `${CLAUDE_PLUGIN_ROOT}/templates/project-settings.json.template`.
 
 Prepare a deep merge of the template into `.claude/settings.json` (create the file when missing):
 - the `extraKnownMarketplaces.regent` and `enabledPlugins["regent@regent"]` keys come from the template;
+- `attribution` (no AI attribution — git-guard rejects it) comes from the template when the file has none;
+  an existing `attribution` that allows attribution → show it and ask;
+- `permissions.ask` / `permissions.deny` from the template are added to the existing lists (no duplicates);
 - every other key and entry of the existing file stays as it is;
 - an existing `regent` entry with a different source → show both and ask which one stays.
 
 Write it in Step 4, together with `ai/docs/`, after approval. The entry goes to `.claude/settings.json`
 (tracked), never to `.claude/settings.local.json` (personal, ignored).
+
+**LOCAL: attribution.** Nothing is committed, so git-guard's ban on AI attribution needs a personal setting.
+Ask once (`AskUserQuestion`, default **yes**): *"Write `attribution` (no AI attribution in commits and PRs)
+to `.claude/settings.local.json`?"*
+- **yes** → in Step 4, after approval:
+  - merge `"attribution": { "commit": "", "pr": "", "sessionUrl": false }` into `.claude/settings.local.json`
+    (create it when missing; never overwrite other keys). An existing `attribution` that allows attribution →
+    show it and ask, the same rule as for the tracked template;
+  - `git check-ignore -q .claude/settings.local.json` exit 1 (not ignored) → append `/.claude/settings.local.json`
+    with `Edit` to the file `git rev-parse --git-path info/exclude` prints (the same file as `/ai/`; never
+    `.gitignore`). Exit 0 → already ignored, add nothing.
+- **no** → print the manual step: *"Set `"attribution": { "commit": "", "pr": "", "sessionUrl": false }` in
+  `~/.claude/settings.json` or the untracked `.claude/settings.local.json` — otherwise git-guard rejects
+  commits with AI attribution."*
+
+Nothing else is written under `.claude/` in LOCAL mode.
 
 ## Step 4: Presentation and approval
 
@@ -271,10 +261,12 @@ Write it in Step 4, together with `ai/docs/`, after approval. The entry goes to 
 ⬜ ai/docs/domain/glossary.md (optional — no domain vocabulary)
 ✅ ai/docs/patterns/logging-patterns.md (detected: nestjs-pino)
 ⬜ ai/docs/patterns/frontend-patterns.md (optional — no frontend detected)
-✅ Makefile (Node.js, pnpm, Prisma)
-✅ git-guard — plugin hook active (project has ai/docs/); old entry in .claude/settings*.json: none / removed
-✅ .claude/settings.json — Regent declared for the team (created / merged / already present)
-✅ ai/: tracked in the repo — first commit in apply/bugfix
+✅ Makefile (Node.js, pnpm, Prisma)                     (LOCAL: not written)
+✅ git-guard — plugin hook active (project has ai/docs/)
+✅ .claude/settings.json — Regent declared for the team (created / merged / already present)   (LOCAL: not written)
+✅ .claude/settings.local.json — attribution (LOCAL only: written + excluded / declined → manual step shown)
+✅ Mode: TRACKED — ai/docs/ committed after approval
+   (or: LOCAL — /ai/ in .git/info/exclude, nothing about Regent is committed)
 
 ### Summary:
 - Runtime: Node.js 20 + TypeScript 5.3
@@ -292,10 +284,22 @@ Write it in Step 4, together with `ai/docs/`, after approval. The entry goes to 
 Do you approve? (yes/no/revise [file])
 ```
 
-**Wait for approval.** The `ai/docs/` files are already written by `regent:architect`. After `yes` →
-the main session writes the `Makefile` and the merged `.claude/settings.json` (Step 3.6). `no` → the main
-session removes the `ai/docs/` files the report lists as created. `revise [file]` → continue the same
-subagent with the corrections; it edits the file itself.
+**Wait for approval.** The `ai/docs/` files are already written by `regent:architect`. After `yes`:
+- **Both modes, first of all** → `rm -f ai/docs/.draft` (drafts.md).
+- **Both modes** → record the plugin version that initialised the project: read `version` from
+  `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` and set `version=<version>` in `.claude/regent.conf` (Step 0.5;
+  `/regent:status` compares it with the running plugin).
+- **TRACKED** → the main session writes the `Makefile` and the merged `.claude/settings.json` (Step 3.6), then
+  commits on the current branch (when the project's rules forbid commits on the default branch, create a
+  branch by its convention first) with an explicit list — `.claude/regent.conf`, each `ai/docs/` file, plus `Makefile`,
+  `.claude/settings.json` and `.gitignore` when this run created or changed them:
+  `git add .claude/regent.conf ai/docs/<file>… [Makefile] [.claude/settings.json] [.gitignore] && git commit -m "docs: initialize sdd docs" -- .claude/regent.conf ai/docs/<file>… [Makefile] [.claude/settings.json] [.gitignore]`.
+  The approval covers this commit.
+- **LOCAL** → only the attribution the user accepted in Step 3.6 (`.claude/settings.local.json` + its exclude
+  line); no commit.
+
+`no` → the main session removes the `ai/docs/` files the report lists as created, the marker (drafts.md) and a `.claude/regent.conf` this run created. `revise [file]` → continue
+the same subagent with the corrections; it edits the file itself.
 
 ---
 
@@ -303,8 +307,6 @@ subagent with the corrections; it edits the file itself.
 
 ✅ **ALWAYS:**
 - Scan the repo BEFORE generating
-- Present the results FOR approval
-- Fill templates with concrete values (not placeholders)
 - Mark what was detected automatically and what needs verification
 - Uncertain values → ask the user
 - Existing, filled file → confirmation before overwriting
@@ -317,5 +319,3 @@ subagent with the corrections; it edits the file itself.
 → /regent:propose "first change"
 → /regent:status (status overview)
 ```
-
-Timeline: 10-20 minutes

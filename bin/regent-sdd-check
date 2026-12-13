@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# regent-sdd-check — the plugin's PATH command: runs scripts/sdd-check.sh with the same arguments and exit code.
+# Claude Code puts the plugin's bin/ on the Bash tool's PATH; elsewhere (a project's CI) call it by its path
+# or through a symlink. Finds the plugin through its own real location, not CLAUDE_PLUGIN_ROOT.
+# Usage (in the project root):  regent-sdd-check <mode> [arguments]      (modes: docs/sdd-check.md)
+
+unset CDPATH
+src=$0
+while [ -L "$src" ]; do
+  dir=$(cd -P "$(dirname "$src")" && pwd)
+  src=$(readlink "$src")
+  case $src in /*) ;; *) src="$dir/$src" ;; esac
+done
+root=$(cd -P "$(dirname "$src")/.." && pwd) || exit 2
+exec "${BASH:-bash}" "$root/scripts/sdd-check.sh" "$@"

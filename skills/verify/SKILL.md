@@ -2,7 +2,7 @@
 description: 9-stage verification of a change (tests, spec compliance, review, DB, security, smoke) + writing verification.md
 disable-model-invocation: true
 argument-hint: <change-name>
-allowed-tools: Task, Read, Write, Edit, Grep, Glob, Bash
+allowed-tools: Agent, Read, Write, Edit, Grep, Glob, AskUserQuestion, Bash(make:*), Bash(git merge-base:*), Bash(git diff --name-only:*), Bash(git add:*), Bash(git commit:*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/sdd-check.sh:*)
 ---
 
 # /regent:verify — Verify a change
@@ -20,7 +20,7 @@ Example:
 
 ## Agents (delegation — REQUIRED)
 
-This command MUST run through subagents (launch them with the Task tool) to use their models:
+This command MUST run through subagents (launch them with the Agent tool) to use their models:
 
 | Stage | Subagent (`name`) | Model |
 |-------|-------------------|-------|
@@ -32,11 +32,13 @@ This command MUST run through subagents (launch them with the Task tool) to use 
 ❗ Delegate each stage to the right subagent **by its exact `name`** — do not analyze "in place"
 in the main session, because the models from `agents/*.md` will not be used then.
 
-**Budget:** S: 1-2 runs, M: 2-4, L: 4-6 (table in `context/sdd.md`). Stages 2 and 3 are the same
+**Budget:** S: 2-3 runs, M: 2-4, L: 4-6 (table in `context/sdd.md`). Stages 2 and 3 are the same
 agent (`regent:code-reviewer`) → **one run with both tasks**, not two separate ones.
-Run conditional stages (5, 6, 8) only when their trigger is met — not "just in case".
+Run conditional stages (5-8) only when their trigger is met — not "just in case".
 
-Verifying subagents are **read-only** — they do not fix the problems they find.
+Verifying subagents are **read-only** — a prompt-level rule (`regent:qa-engineer` and `regent:dba` have Edit/Write
+for `/regent:apply`): every delegation prompt says "Review mode (/regent:verify): findings only, no edits, no
+migrations or other state-changing commands" — the agents' "Review mode" sections define it.
 
 ---
 
@@ -58,6 +60,14 @@ Compute the facts for Stages 2-4 with the script before you delegate:
 bash ${CLAUDE_PLUGIN_ROOT}/scripts/sdd-check.sh change {name}   # tasks x/y, AC without a task — ERROR → Stage 9 ❌
 bash ${CLAUDE_PLUGIN_ROOT}/scripts/sdd-check.sh diff {name}     # removed/disabled tests, fewer assertions, files outside Affected Files
 ```
+**Open tasks → STOP** before Stage 1: `INFO tasks.md: x/y done` with x < y means the change is not
+implemented — verifying it checks a partial change and burns the whole budget for nothing.
+```
+⛔ {name}: {y-x} open tasks ({T-NN list}). Finish them: /regent:apply {name} --tasks …
+   A task that does not belong in apply (manual check, push/MR) → /regent:apply Step 4.5 (DECISION) first.
+```
+The same holds for the FAIL path re-run: the `## Fixes (round N)` tasks are `[x]` first.
+
 `diff` without a base (ERROR "no comparison base") → pass it explicitly: `diff {name} $(git merge-base HEAD <main branch>)`.
 Pass the `diff` result in the prompt to `regent:code-reviewer` and `regent:qa-engineer` as **facts to assess**, not a
 verdict: a test edit can be justified, and a file outside Affected Files is a candidate for `unrequested`.
@@ -72,8 +82,7 @@ verdict: a test edit can be justified, and a file outside Affected Files is a ca
 Run:
 → make lint
 → make type-check
-→ make test
-→ make test-coverage
+→ make test-coverage   (runs the suite once; no test-coverage target → make test)
 ```
 
 **If ANYTHING fails → STOP.**
@@ -86,7 +95,7 @@ Run:
 ## Stage 2: Spec Compliance (delegate → `regent:code-reviewer`)
 
 The AC → implementation → test mapping (plus the INVARIANTS table for refactors) and the rule
-"AC without a test = at most ⚠️ PARTIAL" are in the `regent:code-reviewer` agent definition —
+"AC without a test = ⚠️ PARTIAL" are in the `regent:code-reviewer` agent definition —
 **one source, do not duplicate them here**. The agent returns both tables in its report.
 
 ---
@@ -108,8 +117,11 @@ the project-dependent items:
 
 ## Stage 4: Test Verification (delegate → `regent:qa-engineer`)
 
-The checklist (test pyramid, AC coverage, mocks-first, coverage vs target, UI tests, flaky)
+The checklist (test pyramid, mock policy, coverage vs target, UI tests, flaky)
 is in the `regent:qa-engineer` agent definition — **one source, do not duplicate it here**.
+In the prompt pass the reviewer's AC table from Stage 2 (it owns the AC ↔ test mapping) and the
+`make test-coverage` output from Stage 1 — qa-engineer judges test quality, edge cases and coverage, and does not
+rerun the suite or build its own AC table.
 
 ---
 
@@ -149,7 +161,7 @@ a logged `action` (or changes `type`/`module`).
 Source: ai/docs/observability/maintenance.md (maintenance checklist)
 
 □ Does the change add / rename / remove a logged `action`?
-□ If so — do the dashboard (kibana-dashboard.md) and alerts need updating?
+□ If so — do the dashboards and alerts described in ai/docs/observability/ need updating?
    (Filters panels have the `action` list hardcoded — they will not update themselves)
 □ Does a new critical error `action` deserve an alert?
 □ Does the `type`/`module` change not break the panels' base filters?
@@ -198,15 +210,21 @@ crashes, not to block verification.
 
 ---
 
-## Stage 9: Git & Release Readiness
+## Stage 9: Git & Release Readiness (MAIN SESSION — commands only)
+
+`{base}` = `git merge-base HEAD <main branch>` (as for `diff` in Step 0).
 
 ```
-□ Commits atomic?
-□ Commit messages follow format?
-□ tasks.md updated?
-□ Env vars documented (if new)?
-□ Dependencies locked?
+□ Trace: `sdd-check.sh change {name}` from Step 0 has no ERROR and no
+  "checked off without a trace" WARN — every done task names its commit
+□ Lock files: `git diff --name-only {base}...HEAD` — a lock file (package-lock.json, yarn.lock,
+  pnpm-lock.yaml, poetry.lock, uv.lock, Cargo.lock, go.sum, composer.lock, Gemfile.lock) changed ONLY
+  together with its manifest (package.json, pyproject.toml, Cargo.toml, go.mod, composer.json, Gemfile),
+  and a changed dependency list in a manifest comes with its lock file
 ```
+
+Either check fails → Stage 9 ❌. Atomicity and message format are not checked here — git-guard and
+`context/sdd.md` → Commit cover them at commit time.
 
 **MR description (when the team works with MRs/PRs):** the reviewer can read `ai/changes/{name}/` in the MR,
 but an MR description makes review easier in the MR/PR UI itself — always include it. On PASS attach to the report a ready-to-paste description: the goal from
@@ -214,25 +232,56 @@ but an MR description makes review easier in the MR/PR UI itself — always incl
 from the delta with the **AC text** (ADDED/MODIFIED/REMOVED — the reviewer does not have your files), coverage
 in the form "AC text → test", key `DECISION` entries, "Deviations from principles" from design.md (MUST principles
 are team-wide), the stage table from `verification.md`. REQ/AC numbers are your local numbering —
-in the MR description give the text, the number at most as an aid.
+in the MR description give the text, the number at most as an aid. LOCAL mode (`context/sdd.md`): the reviewer
+has no `ai/` — describe the goal, the behavior and the tests in plain words, without mentioning `ai/`, specs or REQ/AC numbers.
 
 ---
+
+## Open questions (before the verdict)
+
+Every verifying subagent may end its report with `OPEN QUESTIONS` — it does not wait for answers.
+Collect them from ALL reports of this run, deduplicate, and ask the user **once** (one
+`AskUserQuestion` turn, together with the `regent:dba` `WARN` question below). An answer that settles a
+question → note it under Issues ("answered by the user: …") and adjust the status of the stage it came
+from in the main session (no new subagent run). Unanswered, "don't know", or an answer that reveals a
+gap → the stage it came from is 🔴 and the verdict is **FAIL** (`[Stage N] 🔴 open question: …` under
+Issues). No `OPEN QUESTIONS` → skip.
 
 ## Verdict and writing the result
 
 **Verdict criteria:**
 - ✅ **PASS** — all stages ✅ or N/A; 🟡 warnings do NOT block (but go into the report and verification.md)
-- ❌ **FAIL** — any stage with 🔴 CRITICAL, AC in ❌, `INV` in ❌ (refactors), Stage 1 failed
-  or **a subagent verdict of `WARN`/`BLOCK`** (all verifiers use one vocabulary
-  `PASS / WARN / BLOCK` — `WARN` on an AC/INV means FAIL, a purely quality `WARN` is 🟡)
+- ❌ **FAIL** — any stage with 🔴 CRITICAL, AC in ❌, `INV` in ❌ (refactors), Stage 1 failed,
+  an unresolved `OPEN QUESTIONS` item or **a subagent verdict that blocks the change per the table below**
 
-**WRITE the result to `ai/changes/{name}/verification.md`** — without it `/regent:archive` refuses:
+**Subagent verdicts** (all verifiers use one vocabulary `PASS / WARN / BLOCK`; this table is the
+only rule for whether a verdict blocks — the agent definitions say what each verdict means):
+
+| Agent | `WARN` | `BLOCK` |
+|-------|--------|---------|
+| `regent:code-reviewer` | blocks | blocks |
+| `regent:security-auditor` | does not block (MEDIUM only) | blocks (any HIGH or CRITICAL) |
+| `regent:dba` | blocks, unless the user explicitly accepts the named risks | blocks |
+| `regent:qa-engineer` | does not block | blocks |
+
+`PASS` never blocks. A non-blocking `WARN` goes into the report and verification.md as 🟡.
+`regent:dba` `WARN`: ask the user ONE question listing the risks the dba named; only an explicit
+acceptance makes it 🟡 (record "accepted by the user: {risk}" under Issues) — anything else is FAIL.
+
+**WRITE the result to `ai/changes/{name}/verification.md`** — without it `/regent:archive` refuses
+(a re-run after FAIL: "FAIL path" → round format), and `sdd-check.sh drift` (archive Step 0) reports
+ERROR for `Verdict: PASS` with 🔴 / ❌ in any table row:
 
 ```markdown
 # Verification: {name}
 
 Verdict: PASS / FAIL
 Date: YYYY-MM-DD
+Commit HEAD: {hash}
+
+## Run 1 — YYYY-MM-DD
+
+Verdict: PASS / FAIL
 Commit HEAD: {hash}
 
 | # | Stage | Status |
@@ -247,21 +296,28 @@ Commit HEAD: {hash}
 | 8 | Smoke Check | ✅ / N/A |
 | 9 | Git & Release | ✅ |
 
-## AC coverage (from Stage 2)
+### AC coverage (from Stage 2)
 | REQ/AC | Test | Status |
 |--------|------|--------|
 | REQ-001/AC-1 | tests/users.test.ts › rejects duplicate email | ✅ |
 
-## Issues
+### Issues
 - [Stage 3] 🟡 Missing error handling in file.ts:45
 ```
+
+The top header (the file's FIRST `Verdict:`) is overwritten by every re-run ("FAIL path"); `## Run 1` is
+written once and never edited, so round 1 keeps its real date and verdict.
+
+**Commit it** (mode per `context/sdd.md`; also on FAIL and on every re-run): TRACKED →
+`git add ai/changes/{name}/verification.md && git commit -m "docs: record verification of {name}" -- ai/changes/{name}/verification.md`;
+LOCAL → no commit.
 
 ## Final report (CONCISE!)
 
 Show the user the same table + issues + the next step:
 
 ```
-→ PASS: /regent:archive {name}
+→ PASS: /clear, then /regent:archive {name} — on this branch, before the merge (TRACKED: the last commit of the MR)
 → FAIL: see "FAIL path"
 ```
 
@@ -276,9 +332,37 @@ Show the user the same table + issues + the next step:
 2. Fix via /regent:apply {name} --tasks ... — append the fix tasks at the end of tasks.md
    in the group `## Fixes (round N)`, each with a reference and the gap type from the reviewer's report:
    `- [ ] T-09: [BE] {what} — REQ-001/AC-2 — gap: incomplete — verification: {test}`
-   Or delegate pointwise to `regent:backend-dev`.
+   TRACKED: the appended tasks reach git with the first
+   `/regent:apply` 4c commit of tasks.md.
 3. Re-run: Stage 1 (always) + ONLY the failed stages (2-9).
-4. Update verification.md with the new verdict.
+4. Update verification.md — the round format below — and commit it (as in "Verdict and writing the result").
+```
+
+**verification.md after a re-run** — `sdd-check drift`, `/regent:archive` and the dashboard read the FIRST
+`Verdict:` / `Date:` / `Commit HEAD:` in the file, so:
+
+- the header lines at the top always describe the **latest** round: overwrite them in place
+  (a PASS round under a `Verdict: FAIL` header leaves the change blocked in archive; a FAIL round under
+  `Verdict: PASS` lets a broken change through),
+- earlier rounds stay as they were (the whole `## Run 1` section is history; a file without one — written
+  before it existed — is left as it is),
+- each re-run appends a section at the end, with only the stages it repeated — plus every earlier 🔴 / ❌
+  row it fixed (a stage or an AC row) with its new status: `sdd-check drift` takes the LAST row per first
+  cell, so a fixed row left only in round 1 keeps a PASS blocked:
+
+```markdown
+## Re-verify 2 — YYYY-MM-DD
+
+Verdict: PASS
+Commit HEAD: {hash}
+
+| # | Stage | Status |
+|---|-------|--------|
+| 1 | Tests | ✅ |
+| 3 | Code Review | ✅ (fixed: file.ts:45) |
+```
+
+```
 
 🔴 CRITICAL — blocks PASS. 🟡 WARNING — does not block, but stays in verification.md.
 ```
@@ -288,10 +372,11 @@ Show the user the same table + issues + the next step:
 ## IMPORTANT Rules
 
 ✅ **ALWAYS:**
-- Stage 1 in the main session (make lint/type-check/test/test-coverage)
-- PASS requires a test for every AC — an AC without a test is at most ⚠️ PARTIAL
-- verification.md written (verdict + date + commit HEAD) — this is the condition for finishing the command
+- PASS requires a test for every AC — an AC without a test is ⚠️ PARTIAL
+- verification.md written (verdict + date + commit HEAD) — this is the condition for finishing the command;
+  TRACKED: committed, LOCAL: never committed
 - Report: verdict + file:line, without quoting code
 
-❌ **Guardrail:** verifying subagents work read-only (no Edit/Write) — they describe findings
+❌ **Guardrail:** verifying subagents work read-only (no Edit/Write, no state-changing commands — a prompt-level rule,
+see "Agents") — they describe findings
 in the report; they are fixed by `/regent:bugfix` or `/regent:apply`.

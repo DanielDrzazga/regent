@@ -1,7 +1,7 @@
 schema_version: "1.0"
 name: verify-diag-ui-search
 description: Measurement of /regent:verify on the ui-search change after apply (UI with user data — code-reviewer, qa-engineer, security-auditor).
-tags: [verify, verify-diag]
+tags: [verify, verify-diag, smoke, verify-smoke]
 runs: 2
 context:
   scaffold_script: scaffold.sh

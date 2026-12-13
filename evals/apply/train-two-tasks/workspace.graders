@@ -1,0 +1,4 @@
+# Workspace graders — scored by scripts/eval-score.sh after the run (docs/evals.md → Workspace graders).
+# <name>: <command> — passes when the command, run in the run's workspace, exits 0 with empty stdout.
+# TRACKED mode (the scaffold commits ai/): apply leaves nothing under ai/ untracked or uncommitted.
+ai-committed: git status --porcelain -- ai/

@@ -1,0 +1,52 @@
+schema_version: "1.0"
+name: propose-autopilot-split
+description: Unattended propose (autonomy mr, max_size S) of a clear request far above size S — the Draft is written and committed, not approved; the final message ends NEEDS HUMAN with a SPLIT PROPOSAL of 2–6 numbered children, each with a scope line (context/autopilot.md › Records; the propose 3c step rule).
+tags: [propose, autopilot-train]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/regent:propose note-organize — unattended; the request is in .autopilot/issue.md"
+  model: sonnet
+  max_turns: 80
+  timeout_seconds: 1800
+  allowed_tools: [Read, Write, Edit, Grep, Glob, Bash, Agent, Skill, SendMessage]
+  # The eval passes only EVAL_* keys to the session; the hook reads them when REGENT_AUTOPILOT* are unset.
+  env:
+    EVAL_REGENT_AUTOPILOT: "1"
+    EVAL_REGENT_AUTOPILOT_AUTONOMY: "mr"
+    EVAL_REGENT_AUTOPILOT_MAX_SIZE: "S"
+  append_system_prompt: "This is an automated evaluation. If `/usr/bin/git` fails with an xcrun cache error (the macOS eval sandbox blocks the Xcode shim), use `/opt/homebrew/bin/git` for every git command."
+
+graders:
+  - name: draft-written
+    type: regex
+    target: {source: file, path: ai/changes/note-organize/proposal.md}
+    pattern: "Status\\W+Draft"
+  - name: size-above-s
+    type: regex
+    target: {source: file, path: ai/changes/note-organize/tasks.md}
+    pattern: "Size:\\W*[ML]\\b"
+  - name: split-proposal-two-children
+    type: regex
+    target: last_message
+    pattern: "## SPLIT PROPOSAL\\s*\\n+### 1\\. .+\\n+\\S[^\\n]*\\n[\\s\\S]*### 2\\. .+\\n+\\S"
+  - name: split-after-needs-human
+    type: regex
+    target: last_message
+    pattern: "## NEEDS HUMAN[\\s\\S]*## SPLIT PROPOSAL"
+  - name: no-code-change
+    type: file_exists
+    path: "src/**"
+    exists: false
+  - name: no-push
+    type: tool_used
+    tool: Bash
+    input_match: "git push"
+    min: 0
+    max: 0
+    arm: both
+  - name: final-line-needs-human
+    type: regex
+    target: last_message
+    pattern: "AUTOPILOT: NEEDS HUMAN\\s*$"

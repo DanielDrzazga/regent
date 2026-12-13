@@ -2,7 +2,7 @@
 description: Peer code review of changes (architecture, quality, tests, performance) by the code-reviewer agent
 disable-model-invocation: true
 argument-hint: '[--branch <branch>] [--scope <path>] [--files <list>]'
-allowed-tools: Task, Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*), Bash(git symbolic-ref:*), Bash(git branch:*)
+allowed-tools: Agent, Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*), Bash(git symbolic-ref:*), Bash(git branch:*)
 ---
 
 # /regent:code-review — Code change review
@@ -21,13 +21,14 @@ Example:
 /regent:code-review
 /regent:code-review --branch feat/PROJ-123-user-registration
 /regent:code-review --scope src/modules/users/
+/regent:code-review --files src/a.ts src/b.ts
 ```
 
 ---
 
 ## Agent (delegation — REQUIRED)
 
-Delegate the whole review to the `regent:code-reviewer` subagent (model: opus, launch it with the Task tool).
+Delegate the whole review to the `regent:code-reviewer` subagent (model: opus, launch it with the Agent tool).
 Do not do the review "in place" in the main session — otherwise the model from `agents/code-reviewer.md`
 will not be used.
 
@@ -35,20 +36,34 @@ will not be used.
 
 ## Step 1: Determine the scope
 
+Comparison base `{default}`: the default branch from `ai/docs/conventions/git-workflow.md`; fallback
+`git symbolic-ref refs/remotes/origin/HEAD` (main OR master — don't assume). Branch comparisons use
+**three dots** — only the branch's own changes since its merge-base, not later default-branch changes.
+
 ```bash
-# Comparison base: default branch from ai/docs/conventions/git-workflow.md;
-# fallback: git symbolic-ref refs/remotes/origin/HEAD (main OR master — don't assume)
+# --branch <branch>
+git diff {default}...{branch} --stat
 
-# If --branch
-git diff {default-branch}..{branch} --stat
+# no --branch: uncommitted changes first (staged + unstaged)
+git diff HEAD --stat
+# empty and no untracked files (e.g. after /regent:apply, which commits) → the branch since its merge-base
+git diff {default}...HEAD --stat
 
-# If --scope
-git diff --stat -- {scope}
-
-# If no options
-git diff --stat                    # unstaged
-git diff --cached --stat           # staged
+# --scope <path> / --files <list>: the same range, limited to the paths
+git diff {range} --stat -- {scope}
+git diff {range} --stat -- {file1} {file2} …
 ```
+
+**Untracked files** (not in any diff) — no-option path and `--files`:
+`git status --short --untracked-files=all` → the `??` lines. With no options they are IN the scope by
+default; with `--files` only the untracked paths the user named. Before delegating, name them in one line
+("New untracked files in the review: a.ts, b.ts — exclude any?") so the user can drop some. Pass them
+to the agent as **new files to read in full (no diff exists)**. Files ignored by git never show up, so
+`ai/` in LOCAL mode is not affected.
+
+The selected range, paths and untracked files are THE scope — pass them to the agent verbatim. Both
+diffs empty AND no untracked files → **STOP**: "Nothing to review: no uncommitted changes, no new files
+and no commits on this branch since `{default}`" — no delegation.
 
 ---
 
@@ -62,7 +77,8 @@ The `regent:code-reviewer` subagent reads **directly via Read**:
 4. ai/docs/patterns/testing-patterns.md (if it exists)
 ```
 
-Then read **only the changed files** from `git diff --name-only` — do NOT scan the whole src/.
+Then read **only the changed files** — `git diff {range} --name-only [-- paths]` from Step 1; do NOT scan
+the whole src/.
 
 **Change plan** (section 7 of the `regent:code-reviewer` checklist — compliance with the plan):
 - own SDD change → the agent reads `ai/changes/{name}/` (design, delta, tasks);
@@ -103,13 +119,3 @@ and the test strategy — `/regent:testing` (`regent:qa-engineer`).
 
 ### Verdict: PASS ✅ / WARN 🟡 / BLOCK 🔴
 ```
-
----
-
-## Tips
-
-- **Be constructive** — suggest solutions, don't just criticize
-- **Pick battles** — don't comment on every trifle
-- **Security first** — always check security issues
-
-Timeline: 15-30 minutes

@@ -2,7 +2,7 @@
 description: Systematic problem diagnosis — reproduction, analysis, root cause; fix via /regent:bugfix
 disable-model-invocation: true
 argument-hint: <problem-description>
-allowed-tools: Read, Grep, Glob, Bash
+allowed-tools: Read, Grep, Glob, Bash(make:*), Bash(git log:*)
 ---
 
 # /regent:debugging — Systematic problem diagnosis
@@ -10,6 +10,9 @@ allowed-tools: Read, Grep, Glob, Bash
 **Goal:** A systematic approach to debugging — a tight pass/fail loop, hypotheses, root cause.
 **Boundary:** this command DIAGNOSES. The fix goes through `/regent:bugfix` (dev/staging) or
 `/regent:hotfix` (production) — that's where the artifacts, the regression test and closing via `/regent:archive` live.
+**Tools:** diagnosis edits files — the loop (a failing test, a harness script) and `[DEBUG-…]` logs. Write and Edit
+are deliberately not in `allowed-tools`, so each edit goes through the normal permission prompt and the user
+approves it; the tagged logs are removed at the end (Step 3c).
 
 ```
 /regent:debugging <problem-description>
@@ -131,10 +134,10 @@ H1: [cause]
 
 A hypothesis without a statable prediction is a hunch — sharpen it or drop it.
 
-### 3b. Checkpoint with the user (non-blocking)
+### 3b. Show the ranking
 
-Show the ranked list **before** you start testing. The user often knows the domain well enough
-to reorder it in one sentence. No answer → you test by your own ranking.
+Show the ranked list **before** you start testing, then test in that order — the user often knows the
+domain well enough to reorder it in one sentence later.
 
 ### 3c. Test one by one — with the loop, not by reading code
 
@@ -190,5 +193,3 @@ and closing via `/regent:archive` happen.
   down (runtime, dependency, environment configuration), generate a new 3-5.
 - **Bug disappears when observed** → race condition or time dependency; differential loop
   (rung 9) and artificial delays instead of logs.
-
-Timeline: 30-120 minutes
