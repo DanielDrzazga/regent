@@ -130,6 +130,7 @@ In this order; the commands run in the project root. `${CLAUDE_PLUGIN_ROOT}` is 
    ```
 
    The job runs `tick` every 15 minutes; the tick's own gate decides whether it works ([Scheduling](#scheduling)).
+   Without launchd and systemd (a container): `autopilot.sh schedule loop`, started detached.
 9. **Live.** Set `mode = live` with `autonomy = spec`: every proposal waits in a draft MR for a person. Move a
    project to `autonomy = mr` once its proposals prove good — `doctor` then demands the server-side protection
    (an ERROR instead of a WARN).
@@ -734,6 +735,18 @@ needs `loginctl enable-linger`.
 Check that it runs: `launchctl print gui/$(id -u)/com.regent.autopilot.<project>-<checksum>` (macOS) or
 `systemctl --user list-timers` (Linux), and a new `TICK` line in `ticks.log` every interval.
 
+**No launchd, no systemd** (a container, a minimal server): `schedule loop [--every MIN] [--all]` is the job without
+a scheduler — it runs `tick` (or `tick --all`) every `MIN` minutes in the foreground, appending to the same
+`schedule.log`, and installs nothing. Start it detached in the project root, in the shell whose `PATH` has `claude`
+and `jq`:
+
+```bash
+setsid nohup bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh schedule loop >/dev/null 2>&1 &
+```
+
+It ends with its process: start it again after a restart (or make it the container's command) and after a plugin
+update (it runs the versioned directory). `kill` stops it; `autopilot.sh stop` only pauses the ticks.
+
 ## Several projects on one machine
 
 A server that works for several repositories runs **one** job, `autopilot.sh tick --all`, instead of one job per
@@ -946,6 +959,7 @@ In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`
 | `schedule print [--every MIN]` | the OS job for this project that runs `tick` every `MIN` minutes (default 15): the launchd plist (macOS), the systemd service + timer and a crontab line (Linux), the `schtasks` command (Git Bash), with the commands that load it ([Scheduling](#scheduling)) | 0, 2 on a usage or config error |
 | `schedule install [--every MIN]` | writes and loads that job (macOS, Linux); again to update it | 0, 1 the scheduler command failed, 2 usage, config, or Windows |
 | `schedule remove` | unloads the job and deletes its files; nothing installed is not an error | 0, 1, 2 as `install` |
+| `schedule loop [--every MIN] [--all]` | no OS job: `tick` (or `tick --all`) every `MIN` minutes in the foreground, output to `schedule.log` — for a container or a machine without launchd and systemd ([Scheduling](#scheduling)) | runs until killed; 2 usage or config |
 | `schedule print\|install\|remove --all [--every MIN]` | one job for every project of the projects file, running `tick --all` ([several projects](#several-projects-on-one-machine)) | as without `--all`; 2 an invalid projects file (print, install) |
 | `report [--window YYYY-MM-DD]` | the [morning report](#the-morning-report) of the last window that ended, or of the one that starts on that day, on stdout; no file, no delivery | 0, 2 on a usage or config error |
 | `report --all [--window YYYY-MM-DD]` | one report, a section per project of the projects file | 0, 2 an invalid projects file |

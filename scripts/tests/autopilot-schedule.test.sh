@@ -302,5 +302,31 @@ runall Linux remove --all
 expect_code 0
 [ -z "$(home_files)" ] && ok || bad "files left: $(home_files)"
 
+# --- loop ------------------------------------------------------------------------------------------------
+# a disabled project: each tick exits 11 at once, no tracker call; `sleep` faked so the loop does not wait
+printf '#!/bin/sh\necho "sleep $*" >> "$FAKE_LOG"\n' > "$T/bin/sleep"; chmod +x "$T/bin/sleep"
+L="$T/loop proj"
+mkdir -p "$L/ai/docs"
+printf 'enabled = false\ntracker = github\ntracker.project = acme/app\nallowed_authors = alice\n' > "$L/ai/autopilot.conf"
+LSTATE="$H/loop proj-$(cd "$L" && pwd | cksum | cut -d' ' -f1)"
+
+name="loop, Linux: two ticks into schedule.log, a sleep of --every minutes between them, no unit written"
+: > "$LOG"
+out=$(cd "$L" && env HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" PATH="$T/bin:$PATH" FAKE_LOG="$LOG" \
+  REGENT_AUTOPILOT_HOME="$H" REGENT_AUTOPILOT_ENV="$T/none.env" REGENT_AUTOPILOT_UNAME=Linux REGENT_AUTOPILOT_LOOP_MAX=2 \
+  "$BASH" "$AP" schedule loop --every 5 2>&1)
+code=$?
+expect_code 0
+expect_has "loop: tick every 5 min in $L — output to $LSTATE/schedule.log"
+[ "$(grep -c '^--- .* tick$' "$LSTATE/schedule.log" 2>/dev/null)" = 2 ] && ok || bad "schedule.log: $(cat "$LSTATE/schedule.log" 2>&1)"
+[ "$(grep -c '^exit 11$' "$LSTATE/schedule.log" 2>/dev/null)" = 2 ] && ok || bad "ticks did not exit 11"
+[ "$(cat "$LOG")" = "sleep 300" ] && ok || bad "calls: $(tr '\n' '|' < "$LOG")"
+[ -z "$(home_files)" ] && ok || bad "files under HOME: $(home_files)"
+
+name="loop --every 0: refused"
+run Linux loop --every 0
+expect_code 2
+expect_has "ERROR --every takes whole minutes"
+
 echo "autopilot-schedule.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

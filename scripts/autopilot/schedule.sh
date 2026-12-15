@@ -292,10 +292,26 @@ _sched_others() {
   return 0
 }
 
-# cmd_schedule print|install|remove [--every MIN] [--all]
+# _sched_loop: the job without a scheduler — for a container or a machine with neither launchd nor systemd. Runs
+# SCH_ARGS every SCH_EVERY minutes in the foreground, the output appended to SCH_LOG as the OS job's; start it detached
+# (setsid nohup … &) or as a container's command. REGENT_AUTOPILOT_LOOP_MAX (tests): stop after that many ticks
+_sched_loop() {
+  local n=0 max=${REGENT_AUTOPILOT_LOOP_MAX:-0}
+  mkdir -p "${SCH_LOG%/*}" || return 1
+  echo "loop: $SCH_ARGS every $SCH_EVERY min $SCH_WHERE — output to $SCH_LOG; stop: kill $$ (autopilot.sh stop pauses the ticks)"
+  trap 'exit 0' TERM INT
+  while :; do
+    { echo "--- $(date '+%Y-%m-%dT%H:%M:%S') $SCH_ARGS"; "$SCH_BASH" "$SCH_SCRIPT" $SCH_ARGS; echo "exit $?"; } >> "$SCH_LOG" 2>&1
+    n=$((n + 1))
+    [ "$max" -gt 0 ] && [ "$n" -ge "$max" ] && return 0
+    sleep $((SCH_EVERY * 60))
+  done
+}
+
+# cmd_schedule print|install|remove|loop [--every MIN] [--all]
 cmd_schedule() {
   local action=${1:-} every=$SCHEDULE_EVERY_DEFAULT all=0
-  case "$action" in print|install|remove) shift ;; *) usage ;; esac
+  case "$action" in print|install|remove|loop) shift ;; *) usage ;; esac
   while [ $# -gt 0 ]; do
     case "$1" in
       --every) [ $# -ge 2 ] || usage; every=$2; shift 2 ;;
@@ -315,7 +331,8 @@ cmd_schedule() {
     config_load || exit 2
     _sched_vars "$every"
   fi
-  if [ "$action" != remove ] && [ "$(schedule_os)" = linux ]; then
+  # systemd's quoting limits concern the units only: loop writes none
+  if [ "$action" != remove ] && [ "$action" != loop ] && [ "$(schedule_os)" = linux ]; then
     for p in "$SCH_PROJECT" "$SCH_LOG"; do
       [ -z "$p" ] || ! _sd_path_unsafe "$p" || { echo "ERROR systemd cannot take the path '$p' safely — move it"; exit 2; }
     done
@@ -324,5 +341,6 @@ cmd_schedule() {
     print) _sched_print ;;
     install) _sched_install; exit $? ;;
     remove) _sched_remove; exit $? ;;
+    loop) _sched_loop; exit $? ;;
   esac
 }
