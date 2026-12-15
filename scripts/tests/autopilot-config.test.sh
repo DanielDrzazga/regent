@@ -116,7 +116,7 @@ expect_has "limits.five_hour_stop_outside = 40"
 expect_has "limits.snapshot_max_age = 900"
 expect_has "budget.per_step_usd = 8"
 expect_has "branch_prefix = regent/"
-expect_has "allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*)"
+expect_has "allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*)"
 expect_has "model = "
 defaults=$out
 

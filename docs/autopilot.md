@@ -130,6 +130,7 @@ In this order; the commands run in the project root. `${CLAUDE_PLUGIN_ROOT}` is 
    ```
 
    The job runs `tick` every 15 minutes; the tick's own gate decides whether it works ([Scheduling](#scheduling)).
+   Without launchd and systemd (a container): `autopilot.sh schedule loop`, started detached.
 9. **Live.** Set `mode = live` with `autonomy = spec`: every proposal waits in a draft MR for a person. Move a
    project to `autonomy = mr` once its proposals prove good — `doctor` then demands the server-side protection
    (an ERROR instead of a WARN).
@@ -265,11 +266,11 @@ shared part (the state from the labels, the candidates, `off`, the WARN) lives i
   `Done`: the default `status.working` matches `In Progress`; review and parked need the project's own options — add
   them in the project, e.g. `In Review` and `Blocked` (then the defaults match), or set
   `status.review = Ready for review`, `status.parked = off` to your project's names. The token needs Projects access
-  ([bot account](#bot-account)). The GraphQL shapes were written from the API reference, not from a live call — **to
-  verify live**: the `field(name:)` lookup with the `ProjectV2SingleSelectField` fragment, `projectItems` with
-  `fieldValueByName(name:)` → `ProjectV2ItemFieldSingleSelectValue.optionId`, the null project and the error message
-  for a wrong number or a token without access, and whether `addProjectV2ItemById` on an issue already in the project
-  returns its existing item.
+  ([bot account](#bot-account)). Checked live (2026-12-15, a user's project, a classic token with `repo` and
+  `project`): the `field(name:)` lookup with the `ProjectV2SingleSelectField` fragment (`doctor`'s `status-check`) and
+  the moves of items already in the project (`In Progress` on `regent-working`, `Blocked` on `regent-needs-human`).
+  Still **to verify live**: the null project and the error message for a wrong number, and whether
+  `addProjectV2ItemById` on an issue already in the project returns its existing item.
 
 `doctor` checks the keys with one call (Trello: the board's open lists; Jira: the statuses of the project's workflows
 — by id or name; the move itself still needs a transition to that status from the issue's own; GitLab: the project's
@@ -734,6 +735,18 @@ needs `loginctl enable-linger`.
 Check that it runs: `launchctl print gui/$(id -u)/com.regent.autopilot.<project>-<checksum>` (macOS) or
 `systemctl --user list-timers` (Linux), and a new `TICK` line in `ticks.log` every interval.
 
+**No launchd, no systemd** (a container, a minimal server): `schedule loop [--every MIN] [--all]` is the job without
+a scheduler — it runs `tick` (or `tick --all`) every `MIN` minutes in the foreground, appending to the same
+`schedule.log`, and installs nothing. Start it detached in the project root, in the shell whose `PATH` has `claude`
+and `jq`:
+
+```bash
+setsid nohup bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh schedule loop >/dev/null 2>&1 &
+```
+
+It ends with its process: start it again after a restart (or make it the container's command) and after a plugin
+update (it runs the versioned directory). `kill` stops it; `autopilot.sh stop` only pauses the ticks.
+
 ## Several projects on one machine
 
 A server that works for several repositories runs **one** job, `autopilot.sh tick --all`, instead of one job per
@@ -946,6 +959,7 @@ In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`
 | `schedule print [--every MIN]` | the OS job for this project that runs `tick` every `MIN` minutes (default 15): the launchd plist (macOS), the systemd service + timer and a crontab line (Linux), the `schtasks` command (Git Bash), with the commands that load it ([Scheduling](#scheduling)) | 0, 2 on a usage or config error |
 | `schedule install [--every MIN]` | writes and loads that job (macOS, Linux); again to update it | 0, 1 the scheduler command failed, 2 usage, config, or Windows |
 | `schedule remove` | unloads the job and deletes its files; nothing installed is not an error | 0, 1, 2 as `install` |
+| `schedule loop [--every MIN] [--all]` | no OS job: `tick` (or `tick --all`) every `MIN` minutes in the foreground, output to `schedule.log` — for a container or a machine without launchd and systemd ([Scheduling](#scheduling)) | runs until killed; 2 usage or config |
 | `schedule print\|install\|remove --all [--every MIN]` | one job for every project of the projects file, running `tick --all` ([several projects](#several-projects-on-one-machine)) | as without `--all`; 2 an invalid projects file (print, install) |
 | `report [--window YYYY-MM-DD]` | the [morning report](#the-morning-report) of the last window that ended, or of the one that starts on that day, on stdout; no file, no delivery | 0, 2 on a usage or config error |
 | `report --all [--window YYYY-MM-DD]` | one report, a section per project of the projects file | 0, 2 an invalid projects file |
@@ -1161,7 +1175,9 @@ model's good behavior:
   resets git's credential helpers there, so the model can reach neither the tracker nor the remote. The tracker adapters pass the token to `curl` on its stdin, never on a
   command line, and mask it in errors. Every tracker call and every push is the runner's.
 - **The tools.** `permission_mode = dontAsk` with `allowed_tools` (default: the file tools, `Task`, and `Bash` for
-  `make`, `git`, `npm`, `ls`, `cat`, `wc`, `head`) — every other call is denied, and a step whose result lists denied
+  `make`, `git`, `npm`, `ls`, `cat`, `wc`, `head`, `tail`, `grep`, `sort`, `diff` — text tools that run no other
+  program; not `sed` or `find`, whose `e` flag and `-exec` would run any command past the list, and no interpreter
+  such as `python3`) — every other call is denied, and a step whose result lists denied
   calls is parked (`denials = warn`: not when it advanced and ended `DONE` — [steps](#steps)). There is no network
   tool, and a `git push` from a session would find neither the network
   (only `isolation.network` hosts) nor `~/.ssh` or the bot's credential ([isolation](#isolation)). Widen `allowed_tools` with the project's own test and build commands
@@ -1246,8 +1262,10 @@ its own and let the server refuse what the runner must never do:
 - **GitHub** — a fine-grained personal access token of a separate user, for this one repository: Issues, Pull
   requests and Contents read and write (Metadata read comes with it); with `github.project` (the
   [task status](#task-status)) also Projects read and write on the project's owner — an organization permission of a
-  fine-grained token whose resource owner is that organization, or the `project` scope of a classic token (a user's
-  own project: whether a fine-grained token reaches it, to verify live). The default branch under a ruleset with
+  fine-grained token whose resource owner is that organization, or the `project` scope of a classic token. A user's
+  own project needs the classic token: a fine-grained one gets `Resource not accessible by personal access token`
+  on `user.projectsV2` (checked live 2026-12-15) — keep it as `REGENT_TRACKER_TOKEN` and the fine-grained one, limited
+  to the repository, as `REGENT_GIT_TOKEN` for the pushes. The default branch under a ruleset with
   "Require a pull request before merging" (or classic branch protection with a required review and "Do not allow
   bypassing the above settings"); the bot is not a bypass actor and not an admin.
 - **Trello** — the board token is the bot's; branch protection is the git host's, set up as above.
@@ -1654,7 +1672,9 @@ A propose that ends with a `NEEDS HUMAN` question during the Challenge writes no
 `REGENT_AUTOPILOT_MAX_SIZE` set to the issue's effective autonomy and size ceiling ([per issue](#per-issue); the
 [hook](#unattended-rules) turns them into the parameters line),
 `REGENT_AUTOPILOT_STEP`, `REGENT_AUTOPILOT_CHANGE` and `REGENT_AUTOPILOT_PROTECTED_PATHS` (the
-[write profile](#permissions) for the guard hook) set, and
+[write profile](#permissions) for the guard hook) set, `REGENT_DASHBOARD=0` (the worktree has `ai/docs/`, so the
+dashboard hook would build a board of its own per issue — the project's board shows the change under
+[On other branches](dashboard.md) and the autopilot strip), and
 `ANTHROPIC_API_KEY`, `REGENT_TRACKER_TOKEN`, `REGENT_TRELLO_KEY`, `REGENT_REPORT_WEBHOOK`, the runner's git
 credential (`REGENT_GIT_TOKEN`, `REGENT_GIT_USER`), `SSH_AUTH_SOCK`, `GIT_ASKPASS`, `SSH_ASKPASS` and a parent session's `CLAUDECODE`,
 `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT` removed; git's credential helpers reset ([isolation](#isolation)). `--allowedTools` is `allowed_tools` plus the skills' own

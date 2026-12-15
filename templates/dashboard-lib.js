@@ -1387,13 +1387,15 @@ function autopilotStrip(ap, now, logOpen, off) {
   if (s) {
     const age = Math.max(0, now - s.at), old = age > 900;
     const row = (lbl, used, reset, stop, what) => {
-      const known = used !== null && used !== undefined, pct = known ? Math.min(100, Math.max(0, used)) : 0;
+      // a window that reset after the read: the snapshot's use belongs to the window before, so it is unknown now
+      const passed = reset > 0 && reset <= now;
+      const known = !passed && used !== null && used !== undefined, pct = known ? Math.min(100, Math.max(0, used)) : 0;
       const kind = !known ? "ok" : stop > 0 && used >= stop ? "bad" : stop > 0 && used >= 0.8 * stop ? "warn" : "ok";
       // the reset: HH:MM today, else the weekday and HH:MM (a weekly window resets within 7 days)
       const o = off === undefined ? -new Date(reset * 1000).getTimezoneOffset() : off, at = fdate(reset, o);
       const when = at.slice(0, 10) === fdate(now, o).slice(0, 10) ? at.slice(11) : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date((reset + o * 60) * 1000).getUTCDay()] + " " + at.slice(11);
-      const val = (known ? (Math.round(used * 10) / 10) + "%" : "?") + (reset > now ? " · resets " + when : "");
-      return `<div class="ap-m ${kind}${old ? " old" : ""}" title="${esc("The account's " + what + " use from the rate-limit snapshot (~/.cache/regent/limits.json), your own sessions included; autopilot stops at " + stop + "%")}">` +
+      const val = (known ? (Math.round(used * 10) / 10) + "%" : "?") + (reset > now ? " · resets " + when : passed ? " · reset " + when + " passed" : "");
+      return `<div class="ap-m ${kind}${old || passed ? " old" : ""}" title="${esc("The account's " + what + " use from the rate-limit snapshot (~/.cache/regent/limits.json), your own sessions included; autopilot stops at " + stop + "%")}">` +
         `<div class="lbl"><span>${esc(lbl)}</span><b>${esc(val)}</b></div><div class="track">${stop > 0 && stop < 100 ? `<s style="left:${stop}%"></s>` : ""}<i style="width:${pct}%"></i></div></div>`; };
     meters += row("Session limit (5 h)", s.h5, s.h5r, s.h5stop, "five-hour") + row("Weekly limit", s.d7, s.d7r, s.d7stop, "weekly") +
       `<p class="ap-acct${old ? " old" : ""}">Read ${esc(age < 60 ? "just now" : fdur(age) + " ago")}</p>`;

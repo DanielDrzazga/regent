@@ -94,7 +94,10 @@
 #            line, Git Bash the schtasks command · install / remove: macOS (launchd) and Linux (systemd user units);
 #            install again after a plugin update (the job runs the plugin's absolute path) · --all: one job running
 #            `tick --all`, no working directory
-#   stop     set the kill switch (every tick exits 11 until resume)
+#   schedule loop [--every MIN] [--all]   no OS job: runs `tick` (or `tick --all`) every MIN minutes in the
+#            foreground, the output appended to schedule.log — a container or a machine without launchd and systemd;
+#            start it detached (setsid nohup … &) and again after a restart or a plugin update
+#   stop    set the kill switch (every tick exits 11 until resume)
 #   resume   remove the kill switch
 # Environment: REGENT_AUTOPILOT_HOME — state directory (default ~/.cache/regent/autopilot): STOP, ledger.tsv,
 #   limit-until, ticks.log, <project>-<sum>/lock; REGENT_LIMITS_FILE — the rate-limit snapshot (~/.cache/regent/limits.json);

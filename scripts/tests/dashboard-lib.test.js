@@ -1546,6 +1546,11 @@ test("autopilotStrip: the state, the meters, the snapshot, the last tick, every 
   h = lib.autopilotStrip(apData({ stop: "<b>x</b>", snap: Object.assign(apData().snap, { at: AP_NOW - 3600 }) }), AP_NOW, false, 0);
   assert.ok(h.includes('class="ap stop"') && h.includes("&lt;b&gt;x&lt;/b&gt;") && !h.includes("<b>x"));
   assert.ok(h.includes('<div class="ap-m ok old"') && h.includes('<p class="ap-acct old">Read 1h 0m ago</p>'));
+  // a window whose reset has passed since the read: its use is unknown, not the old percentage
+  h = lib.autopilotStrip(apData({ snap: Object.assign(apData().snap, { h5: 91, h5r: AP_NOW - 120 }) }), AP_NOW, false, 0);
+  assert.ok(h.includes("<span>Session limit (5 h)</span><b>? · reset 11:58 passed</b>") && !h.includes("91%"), "no stale percentage");
+  assert.ok(h.includes('<div class="ap-m ok old"') && h.includes('<i style="width:0%"></i>'), "grey and empty");
+  assert.ok(h.includes("<span>Weekly limit</span><b>12% · resets Fri 12:00</b>"), "the other window keeps its use");
   // near and past autopilot's stop: ochre from 80 % of the stop, red pencil at it; an overspent ledger in red
   h = lib.autopilotStrip(apData({ snap: Object.assign(apData().snap, { h5: 70, d7: 80 }), budget: Object.assign(apData().budget, { h5: 15 }) }), AP_NOW, false, 0);
   assert.ok(h.includes('<div class="ap-m warn"') && h.includes('<div class="ap-m bad"') && h.includes('<p class="ap-spend bad"'));

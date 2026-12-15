@@ -68,6 +68,7 @@ echo "ARGS \$*" >> "$T/claude.calls"
 echo "ENV autopilot=\${REGENT_AUTOPILOT:-unset} autonomy=\${REGENT_AUTOPILOT_AUTONOMY:-unset} size=\${REGENT_AUTOPILOT_MAX_SIZE:-unset} api=\${ANTHROPIC_API_KEY:-unset} tracker=\${REGENT_TRACKER_TOKEN:-unset} trello=\${REGENT_TRELLO_KEY:-unset} projdir=\${CLAUDE_PROJECT_DIR:-unset}" >> "$T/claude.calls"
 echo "PWD \$PWD" >> "$T/claude.calls"
 echo "JIRA email=\${REGENT_JIRA_EMAIL:-unset}" >> "$T/claude.calls"
+echo "DASH \${REGENT_DASHBOARD:-unset}" >> "$T/claude.calls"
 printf '%s\0' "\$@" > "$T/claude.argv"   # the last session's argv, one NUL-terminated word each (E15's comparison)
 echo "PROFILE step=\${REGENT_AUTOPILOT_STEP:-unset} change=\${REGENT_AUTOPILOT_CHANGE:-unset} protected=\${REGENT_AUTOPILOT_PROTECTED_PATHS:-unset}" >> "$T/claude.calls"
 C=\$(printf '%s' "\$2" | awk '{ print \$2 }')
@@ -191,13 +192,15 @@ expect_file "$WTROOT/t-1-demo/.autopilot/issue.md"
 grep -q '^ENV autopilot=1 autonomy=mr size=M api=unset tracker=unset trello=unset projdir=unset$' "$T/claude.calls" && ok \
   || { out=$(cat "$T/claude.calls"); bad "claude env"; }
 grep -q "^PWD $WTROOT/t-1-demo\$" "$T/claude.calls" && ok || { out=$(cat "$T/claude.calls"); bad "claude cwd"; }
+# the session builds no board of its own for the worktree (the project's board shows its change)
+grep -q '^DASH 0$' "$T/claude.calls" && ok || { out=$(cat "$T/claude.calls"); bad "claude REGENT_DASHBOARD=0"; }
 grep -q '^JIRA email=unset$' "$T/claude.calls" && ! grep -qF secret-jira "$T/claude.calls" && ok \
   || { out=$(cat "$T/claude.calls"); bad "REGENT_JIRA_EMAIL reached the session (E17: a runner secret)"; }
 grep -qF -- '-p /regent:propose t-1-demo — unattended; the request is in .autopilot/issue.md --output-format stream-json --verbose --permission-mode dontAsk' "$T/claude.calls" && ok \
   || { out=$(cat "$T/claude.calls"); bad "claude args"; }
 grep -qF -- '--max-budget-usd 3.00' "$T/claude.calls" && ok || bad "budget flag"
 ROOT=$(cd "$HERE/../.." && pwd)
-grep -qF -- "--allowedTools Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(regent-sdd-check:*),Bash(bash $ROOT/scripts/sdd-check.sh:*) --permission-prompts none" "$T/claude.calls" && ok \
+grep -qF -- "--allowedTools Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(regent-sdd-check:*),Bash(bash $ROOT/scripts/sdd-check.sh:*) --permission-prompts none" "$T/claude.calls" && ok \
   || { out=$(cat "$T/claude.calls"); bad "allowedTools without the sdd-check grants"; }
 
 name="sdd-check grants follow REGENT_AUTOPILOT_PLUGIN_DIR and are added to a user's own allowed_tools"
@@ -884,7 +887,7 @@ conf
 # today_argv <change> <prompt>: the session's command line as it was before E15 — no --model, no --effort
 today_argv() {
   printf '%s\0' -p "$2" --output-format stream-json --verbose --permission-mode dontAsk \
-    --allowedTools "Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(regent-sdd-check:*),Bash(bash $ROOT/scripts/sdd-check.sh:*)" \
+    --allowedTools "Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(regent-sdd-check:*),Bash(bash $ROOT/scripts/sdd-check.sh:*)" \
     --permission-prompts none --max-budget-usd 3.00 --settings "$WTROOT/$1/.autopilot/settings.json"
 }
 argv_line() { tr '\0' ' ' < "$T/claude.argv" 2>/dev/null; }
