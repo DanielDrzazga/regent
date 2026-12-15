@@ -21,6 +21,8 @@ Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
 - **One board per autopilot issue.** Sessions run with `REGENT_DASHBOARD=0`, so a worktree no longer gets a board
   and a home-page row of its own; the project's board shows the change under *On other branches*.
+- **The board's limit meters after a reset.** A window that reset after the last read showed the old window's use
+  (91 % of a session that had just ended); it now shows `? · reset HH:MM passed`, muted, until the next read.
 
 ### Documentation
 
