@@ -5,6 +5,28 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.1.0] - 2026-12-15
+
+### Added
+
+- **`autopilot.sh schedule loop [--every MIN] [--all]`** — the scheduled job without launchd or systemd (a
+  container, a minimal server): `tick` every `MIN` minutes in the foreground, output to `schedule.log`.
+
+### Changed
+
+- **Autopilot's default `allowed_tools`** also allow `tail`, `grep`, `sort` and `diff` — sessions reached for them
+  and parked on the denial. `sed`, `find` and interpreters stay out: they can run any command past the list.
+
+### Fixed
+
+- **One board per autopilot issue.** Sessions run with `REGENT_DASHBOARD=0`, so a worktree no longer gets a board
+  and a home-page row of its own; the project's board shows the change under *On other branches*.
+
+### Documentation
+
+- **GitHub Projects, checked live:** a user's own project needs a classic token (`project` scope) — a fine-grained
+  one is refused; the Status field lookup and the card moves work as written.
+
 ## [2.0.0] - 2026-12-13
 
 ### Migration notes
