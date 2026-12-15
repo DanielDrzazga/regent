@@ -1654,7 +1654,9 @@ A propose that ends with a `NEEDS HUMAN` question during the Challenge writes no
 `REGENT_AUTOPILOT_MAX_SIZE` set to the issue's effective autonomy and size ceiling ([per issue](#per-issue); the
 [hook](#unattended-rules) turns them into the parameters line),
 `REGENT_AUTOPILOT_STEP`, `REGENT_AUTOPILOT_CHANGE` and `REGENT_AUTOPILOT_PROTECTED_PATHS` (the
-[write profile](#permissions) for the guard hook) set, and
+[write profile](#permissions) for the guard hook) set, `REGENT_DASHBOARD=0` (the worktree has `ai/docs/`, so the
+dashboard hook would build a board of its own per issue — the project's board shows the change under
+[On other branches](dashboard.md) and the autopilot strip), and
 `ANTHROPIC_API_KEY`, `REGENT_TRACKER_TOKEN`, `REGENT_TRELLO_KEY`, `REGENT_REPORT_WEBHOOK`, the runner's git
 credential (`REGENT_GIT_TOKEN`, `REGENT_GIT_USER`), `SSH_AUTH_SOCK`, `GIT_ASKPASS`, `SSH_ASKPASS` and a parent session's `CLAUDECODE`,
 `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT` removed; git's credential helpers reset ([isolation](#isolation)). `--allowedTools` is `allowed_tools` plus the skills' own

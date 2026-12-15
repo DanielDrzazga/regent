@@ -636,6 +636,9 @@ session_env() {
   ENVARGS+=("REGENT_AUTOPILOT_STEP=$1" "REGENT_AUTOPILOT_CHANGE=$2" "REGENT_AUTOPILOT_PROTECTED_PATHS=$CFG_PROTECTED_PATHS")
   # the audit log of scripts/hooks/autopilot-audit.sh (scripts/autopilot/audit.sh)
   ENVARGS+=("REGENT_AUTOPILOT_AUDIT=$WT/.autopilot/audit.jsonl")
+  # no board of its own: the worktree has ai/docs/, so the dashboard hook would build one more board (and a row on the
+  # home page) per issue; the project's own board already shows the worktree's change and the autopilot strip
+  ENVARGS+=(REGENT_DASHBOARD=0)
   # no git credential helper: an empty credential.helper resets the list (URL-scoped helpers too), so `git credential
   # fill` under Bash(git:*) gets nothing from the machine's keychain or store; no prompt. Defense in depth — a
   # `git -c credential.helper=…` still bypasses it (docs/autopilot.md#isolation)

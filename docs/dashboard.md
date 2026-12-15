@@ -31,6 +31,7 @@ projects, what waits on you in any of them and a link to each board — one tab 
 
 The plugin option `dashboard` off, or `REGENT_DASHBOARD=0`, turns the background refresh off: the hook exits
 before any work — no build, no price fetch, no file. `/regent:dashboard` still builds the board on demand.
+Autopilot sessions run with `REGENT_DASHBOARD=0`: their worktrees get no board of their own.
 
 `/regent:dashboard` builds the board at once and opens it in the browser. Outside Claude Code, in the project root:
 
