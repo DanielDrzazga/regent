@@ -265,11 +265,11 @@ shared part (the state from the labels, the candidates, `off`, the WARN) lives i
   `Done`: the default `status.working` matches `In Progress`; review and parked need the project's own options — add
   them in the project, e.g. `In Review` and `Blocked` (then the defaults match), or set
   `status.review = Ready for review`, `status.parked = off` to your project's names. The token needs Projects access
-  ([bot account](#bot-account)). The GraphQL shapes were written from the API reference, not from a live call — **to
-  verify live**: the `field(name:)` lookup with the `ProjectV2SingleSelectField` fragment, `projectItems` with
-  `fieldValueByName(name:)` → `ProjectV2ItemFieldSingleSelectValue.optionId`, the null project and the error message
-  for a wrong number or a token without access, and whether `addProjectV2ItemById` on an issue already in the project
-  returns its existing item.
+  ([bot account](#bot-account)). Checked live (2026-12-15, a user's project, a classic token with `repo` and
+  `project`): the `field(name:)` lookup with the `ProjectV2SingleSelectField` fragment (`doctor`'s `status-check`) and
+  the moves of items already in the project (`In Progress` on `regent-working`, `Blocked` on `regent-needs-human`).
+  Still **to verify live**: the null project and the error message for a wrong number, and whether
+  `addProjectV2ItemById` on an issue already in the project returns its existing item.
 
 `doctor` checks the keys with one call (Trello: the board's open lists; Jira: the statuses of the project's workflows
 — by id or name; the move itself still needs a transition to that status from the issue's own; GitLab: the project's
@@ -1246,8 +1246,10 @@ its own and let the server refuse what the runner must never do:
 - **GitHub** — a fine-grained personal access token of a separate user, for this one repository: Issues, Pull
   requests and Contents read and write (Metadata read comes with it); with `github.project` (the
   [task status](#task-status)) also Projects read and write on the project's owner — an organization permission of a
-  fine-grained token whose resource owner is that organization, or the `project` scope of a classic token (a user's
-  own project: whether a fine-grained token reaches it, to verify live). The default branch under a ruleset with
+  fine-grained token whose resource owner is that organization, or the `project` scope of a classic token. A user's
+  own project needs the classic token: a fine-grained one gets `Resource not accessible by personal access token`
+  on `user.projectsV2` (checked live 2026-12-15) — keep it as `REGENT_TRACKER_TOKEN` and the fine-grained one, limited
+  to the repository, as `REGENT_GIT_TOKEN` for the pushes. The default branch under a ruleset with
   "Require a pull request before merging" (or classic branch protection with a required review and "Do not allow
   bypassing the above settings"); the bot is not a bypass actor and not an admin.
 - **Trello** — the board token is the bot's; branch protection is the git host's, set up as above.
