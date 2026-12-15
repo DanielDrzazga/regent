@@ -1175,7 +1175,9 @@ model's good behavior:
   resets git's credential helpers there, so the model can reach neither the tracker nor the remote. The tracker adapters pass the token to `curl` on its stdin, never on a
   command line, and mask it in errors. Every tracker call and every push is the runner's.
 - **The tools.** `permission_mode = dontAsk` with `allowed_tools` (default: the file tools, `Task`, and `Bash` for
-  `make`, `git`, `npm`, `ls`, `cat`, `wc`, `head`) — every other call is denied, and a step whose result lists denied
+  `make`, `git`, `npm`, `ls`, `cat`, `wc`, `head`, `tail`, `grep`, `sort`, `diff` — text tools that run no other
+  program; not `sed` or `find`, whose `e` flag and `-exec` would run any command past the list, and no interpreter
+  such as `python3`) — every other call is denied, and a step whose result lists denied
   calls is parked (`denials = warn`: not when it advanced and ended `DONE` — [steps](#steps)). There is no network
   tool, and a `git push` from a session would find neither the network
   (only `isolation.network` hosts) nor `~/.ssh` or the bot's credential ([isolation](#isolation)). Widen `allowed_tools` with the project's own test and build commands
