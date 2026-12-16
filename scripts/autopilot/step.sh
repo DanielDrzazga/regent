@@ -646,11 +646,11 @@ session_args() {
 # the runner's secrets: the API key, the tracker's token, key and Jira account email, the git credential (runner_git_auth), the morning
 # report's webhook URL — never in a session, never in the project code the runner itself runs (PROJECT_UNSET)
 RUNNER_SECRETS="ANTHROPIC_API_KEY REGENT_TRACKER_TOKEN REGENT_TRELLO_KEY REGENT_JIRA_EMAIL REGENT_GIT_TOKEN REGENT_GIT_USER REGENT_REPORT_WEBHOOK"
-# the variables a session must not see: the runner's secrets (the subscription is the point of no API key), the
+# the variables a session must not see: the runner's secrets (the subscription is the point of no API key), the notification command (it may name a topic), the
 # runner's inline credential helper and the ways git or ssh reach another credential (an agent socket, askpass
 # programs), and a parent Claude Code session's own variables (CLAUDE_PROJECT_DIR would point the hooks at another
 # project)
-SESSION_UNSET="$RUNNER_SECRETS GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 SSH_AUTH_SOCK GIT_ASKPASS SSH_ASKPASS CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT"
+SESSION_UNSET="$RUNNER_SECRETS REGENT_NOTIFY_COMMAND GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 SSH_AUTH_SOCK GIT_ASKPASS SSH_ASKPASS CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT"
 # the variables project code the runner starts must not see — setup_cmd, and the repository's hooks in the runner's
 # local git calls (worktree add, merge, commit): the runner's secrets, the Claude login and the runner's credential
 # helper pair. Network git calls (fetch, ls-remote, push) keep them: they need the helper
