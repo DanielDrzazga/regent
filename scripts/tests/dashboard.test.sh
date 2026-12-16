@@ -1124,5 +1124,87 @@ out=$(cd "$UP" && CLAUDE_CONFIG_DIR="$UCC" REGENT_AUTOPILOT_HOME="$UAP" "$BASH" 
 expect_code 0
 grep -qF "$(printf 'R\tu1:p1\ta1\t/regent:apply\t')" "$T/out-ap/data.js" && ok || bad "data.js: no run u1:p1 of a1"
 
+# --- two plugin versions, one board: .writer, the guard, --force, the "older" banner ---------------------------------
+EV="$T/ev"; EP="$T/ev-proj"; NEWER="$T/newer-root"; MYVER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HERE/../../.claude-plugin/plugin.json" | head -n 1)
+MYROOT=$(cd "$HERE/../.." && pwd)
+mkdir -p "$EP/ai/changes/w1" "$EP/ai/docs" "$NEWER/.claude-plugin" "$EV"
+printf '| Status | Draft |\n' > "$EP/ai/changes/w1/proposal.md"
+printf '{"name":"regent","version":"99.0.0"}\n' > "$NEWER/.claude-plugin/plugin.json"
+evrun() { out=$(cd "$EP" && REGENT_TRANSCRIPTS="$T/no-transcripts" "$BASH" "$DASH" --out "$EV/b" "$@" 2>&1); code=$?; }
+evhook() { out=$(cd "$EP" && REGENT_TRANSCRIPTS="$T/no-transcripts" "$BASH" "$DASH" --out "$EV/b" --hook turn 2>&1); code=$?; rm -f "$EV/b/.hook-at"; }
+evsum() { cksum < "$EV/b/data.js"; }
+
+name="writer: a build records its version and root in .writer and in data.js"
+evrun; expect_code 0
+[ "$(cat "$EV/b/.writer" 2>/dev/null)" = "$(printf '%s\t%s' "$MYVER" "$MYROOT")" ] && ok || bad ".writer: $(cat "$EV/b/.writer" 2>&1)"
+head -c 300 "$EV/b/data.js" | grep -qF "\"writer\":\"$MYVER\"" && ok || bad "data.js has no writer"
+grep -qF '"older"' "$EV/b/data.js" && bad "older on a first build" || ok
+
+name="writer: a hook build of a lower version, the board recorded by a newer root that exists, does nothing and says nothing"
+printf '%s\t%s\n' 99.0.0 "$NEWER" > "$EV/b/.writer"
+printf '| Status | Approved |\n' > "$EP/ai/changes/w1/proposal.md"
+s1=$(evsum); evhook; expect_code 0
+[ -z "$out" ] && ok || bad "hook printed output"
+[ "$(evsum)" = "$s1" ] && ok || bad "data.js changed under a newer writer"
+[ "$(cut -f1 "$EV/b/.writer")" = 99.0.0 ] && ok || bad ".writer overwritten"
+
+name="writer: a build by hand over a newer writer prints an INFO line and the board path, writes nothing"
+evrun; expect_code 0
+expect_has "^INFO the board was written by Regent 99.0.0 \($NEWER\), newer than this one \($MYVER\)"
+expect_has "^Board: "
+[ "$(evsum)" = "$s1" ] && ok || bad "data.js changed by a build by hand"
+
+name="writer: --force builds anyway and takes the board over"
+evrun --force; expect_code 0
+[ "$(evsum)" != "$s1" ] && ok || bad "data.js not rebuilt with --force"
+[ "$(cut -f1 "$EV/b/.writer")" = "$MYVER" ] && ok || bad ".writer not taken over"
+
+name="writer: a recorded root that is gone, the same root, or an older one never blocks"
+printf '%s\t%s\n' 99.0.0 "$T/gone-root" > "$EV/b/.writer"
+printf '| Status | Draft |\n' > "$EP/ai/changes/w1/proposal.md"; s1=$(evsum); evhook
+[ "$(evsum)" != "$s1" ] && ok || bad "blocked by a root that is gone"
+printf '%s\t%s\n' 99.0.0 "$MYROOT" > "$EV/b/.writer"
+printf '| Status | Approved |\n' > "$EP/ai/changes/w1/proposal.md"; s1=$(evsum); evhook
+[ "$(evsum)" != "$s1" ] && ok || bad "blocked by its own root"
+mkdir -p "$T/old-root/.claude-plugin"; printf '{"version":"0.0.1"}\n' > "$T/old-root/.claude-plugin/plugin.json"
+printf '%s\t%s\n' 0.0.1 "$T/old-root" > "$EV/b/.writer"
+printf '| Status | Draft |\n' > "$EP/ai/changes/w1/proposal.md"; s1=$(evsum); evhook
+[ "$(evsum)" != "$s1" ] && ok || bad "blocked by an older root"
+
+name="writer: --watch leaves a board of a newer writer alone"
+printf '%s\t%s\n' 99.0.0 "$NEWER" > "$EV/b/.writer"
+s1=$(evsum)
+(cd "$EP" && REGENT_TRANSCRIPTS="$T/no-transcripts" "$BASH" "$DASH" --out "$EV/b" --watch 1 > "$T/watch.out" 2>&1 & echo $! > "$T/watch.pid")
+sleep 1; printf '| Status | Approved |\n' > "$EP/ai/changes/w1/proposal.md"; sleep 3
+kill "$(cat "$T/watch.pid")" 2>/dev/null
+[ "$(evsum)" = "$s1" ] && ok || bad "watch rebuilt the board of a newer writer"
+grep -q '^INFO the board was written by Regent 99.0.0' "$T/watch.out" && ok || bad "no INFO line from watch: $(cat "$T/watch.out")"
+out=$(cat "$T/watch.out")
+
+name="writer: data.js rewritten without \"writer\" by an older plugin → this version rebuilds and sets \"older\" (banner for 24 h)"
+evrun --force
+sed -i 's/"writer":"[^"]*",//' "$EV/b/data.js"
+grep -q '"writer"' "$EV/b/data.js" && bad "fixture still has writer"
+evhook
+head -c 300 "$EV/b/data.js" | grep -qF "\"writer\":\"$MYVER\"" && ok || bad "writer not restored"
+grep -qE ',"older":[0-9]+' "$EV/b/data.js" && ok || bad "no older in data.js"
+
+name="writer: a board of 2.2.0 without .writer upgraded — an upgrade, not an older writer"
+rm -rf "$EV/c"; mkdir -p "$EV/c"
+evrun --out "$EV/c" >/dev/null 2>&1; rm -f "$EV/c/.writer" "$EV/c/.older"; sed -i 's/"writer":"[^"]*",//' "$EV/c/data.js"
+out=$(cd "$EP" && REGENT_TRANSCRIPTS="$T/no-transcripts" "$BASH" "$DASH" --out "$EV/c" 2>&1); code=$?
+grep -q '"older"' "$EV/c/data.js" && bad "older after a plain upgrade" || ok
+[ -f "$EV/c/.writer" ] && ok || bad "no .writer after the build"
+
+name="writer: the home page of a newer writer stays (its own .writer in the directory above the boards)"
+rm -rf "$EV/ix"; mkdir -p "$EV/ix"
+out=$(cd "$EP" && REGENT_TRANSCRIPTS="$T/no-transcripts" "$BASH" "$DASH" --out "$EV/ix/b" 2>&1)
+echo "newer page" > "$EV/ix/index.html"; printf '%s\t%s\n' 99.0.0 "$NEWER" > "$EV/ix/.writer"
+out=$(cd "$EP" && REGENT_TRANSCRIPTS="$T/no-transcripts" "$BASH" "$DASH" --out "$EV/ix/b" 2>&1)
+[ "$(cat "$EV/ix/index.html")" = "newer page" ] && ok || bad "the home page of a newer writer was overwritten"
+grep -q '"dir":"b"' "$EV/ix/index.js" && ok || bad "index.js line missing"
+out=$(cd "$EP" && REGENT_TRANSCRIPTS="$T/no-transcripts" "$BASH" "$DASH" --out "$EV/ix/b" --force 2>&1)
+cmp -s "$TPL/dashboard-index.html" "$EV/ix/index.html" && ok || bad "--force did not replace the home page"
+
 echo "dashboard tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

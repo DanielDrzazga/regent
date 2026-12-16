@@ -14,7 +14,7 @@
 # only when their answer can have changed. Read-only for the project: it writes only to the output directory and,
 # next to it, the home page across projects (index_update): <root>/index.js, a line per board, and <root>/index.html.
 #
-# Usage (in the project root):  bash ${CLAUDE_PLUGIN_ROOT}/scripts/dashboard.sh [--out DIR] [--watch [SEC]] [--open]
+# Usage (in the project root):  bash ${CLAUDE_PLUGIN_ROOT}/scripts/dashboard.sh [--out DIR] [--watch [SEC]] [--open] [--force]
 #                                bash ${CLAUDE_PLUGIN_ROOT}/scripts/dashboard.sh --export FILE
 #   --out DIR      output directory (default: ${REGENT_BOARDS:-~/.cache/regent/boards}/<project>-<checksum>,
 #                  the same path for every session of the project, so a browser tab stays valid); the
@@ -22,6 +22,8 @@
 #                  inside the project
 #   --watch [SEC]  rebuild data.js every SEC seconds (default 3) until Ctrl-C
 #   --open         open the board in the default browser
+#   --force        build although another Regent root with a newer version wrote this board last (<board>/.writer):
+#                  without it a hook build exits silently and a build by hand prints an INFO line and writes nothing
 #   --export FILE  write a snapshot instead: one self-contained HTML file (the page, its data and the files of every
 #                  change and main spec inlined, no polling) to attach to an MR or send; built in a temporary
 #                  directory (the board's caches only read), nothing written to the board or the project
@@ -49,6 +51,7 @@ LC_NUMERIC=C
 export LC_NUMERIC
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/lib/regent-options.sh"
+. "$HERE/lib/regent-version.sh"
 TEMPLATE="$HERE/../templates/dashboard.html"
 # the page loads its logic (dashboard-lib.js) and the views kept apart from index.html with <script src>: each is
 # copied next to index.html on every build, the logic first
@@ -104,6 +107,7 @@ export=""
 watch=0
 open=0
 hook=""
+force=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) [ $# -ge 2 ] || usage; out=$2; shift 2 ;;
@@ -115,6 +119,7 @@ while [ $# -gt 0 ]; do
         *) watch=$1; shift ;;
       esac ;;
     --open) open=1; shift ;;
+    --force) force=1; shift ;;
     --export) [ $# -ge 2 ] && [ -n "$2" ] || usage; export=$2; shift 2 ;;
     --hook)
       [ $# -ge 2 ] || usage
@@ -152,6 +157,40 @@ if [ -n "$export" ]; then
   for d in checks usage-cache; do [ -d "$warm/$d" ] && cp -Rp "$warm/$d" "$out/" 2>/dev/null; done
 fi
 mkdir -p "$out" 2>/dev/null || { echo "ERROR cannot create $out"; exit 2; }
+
+# --- who wrote the board last (docs/dashboard.md#two-versions-one-board) ------------------------------------
+# Two plugin roots (a checkout and a cache directory, an old session still running after an update) can write one
+# board. <board>/.writer holds `<version><TAB><root>` of the last build; a build whose own version is lower than the
+# version of the root recorded there, which still exists, leaves the board alone: a hook exits silently, a build by
+# hand prints an INFO line (--force builds anyway). The same root, a root that is gone or has no plugin.json, no
+# record, or a version that cannot be compared, never blocks. data.js carries "writer" (this version): a data.js
+# without it, over a board this version wrote before, means an older plugin wrote it since — "older" (the time) shows
+# the page's banner for 24 hours.
+MY_ROOT=$(cd "$HERE/.." && pwd)
+MY_VER=$(regent_version "$MY_ROOT" 2>/dev/null)
+OLDER_TTL=86400
+# newer_writer <writer file>: 0 when the root recorded there is another one with a newer version than this script's
+newer_writer() {
+  local rv="" rr="" cur
+  [ "$force" = 1 ] && return 1
+  [ -n "$MY_VER" ] && [ -f "$1" ] || return 1
+  IFS=$'\t' read -r rv rr < "$1" 2>/dev/null
+  [ -n "$rr" ] && [ "$rr" != "$MY_ROOT" ] && [ -d "$rr" ] || return 1
+  cur=$(regent_version "$rr") || return 1
+  ver_lt "$MY_VER" "$cur"
+}
+# writer_note <writer file>: the INFO line of a refused build by hand
+writer_note() {
+  local rv="" rr=""
+  IFS=$'\t' read -r rv rr < "$1" 2>/dev/null
+  echo "INFO the board was written by Regent ${rv:-?} ($rr), newer than this one ($MY_VER) — left as it is; --force builds it anyway"
+}
+# writer_stamp <writer file>: this version and root, a temporary file and mv
+writer_stamp() {
+  [ -n "$MY_VER" ] || return 0
+  [ "$(cat "$1" 2>/dev/null)" = "$(printf '%s\t%s' "$MY_VER" "$MY_ROOT")" ] && return 0
+  printf '%s\t%s\n' "$MY_VER" "$MY_ROOT" > "$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"
+}
 
 git=0
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git=1
@@ -1150,8 +1189,13 @@ index_update() {
     sleep 0.1
   done
   if [ "$bmode" = full ] || [ ! -f "$iroot/index.html" ] || [ ! -f "$iroot/dashboard-lib.js" ]; then
-    cmp -s "$HERE/../templates/dashboard-lib.js" "$iroot/dashboard-lib.js" || cp "$HERE/../templates/dashboard-lib.js" "$iroot/dashboard-lib.js"
-    cmp -s "$INDEX_PAGE" "$iroot/index.html" || cp "$INDEX_PAGE" "$iroot/index.html"
+    # the home page of a newer plugin stays (its own .writer, as the board's); a missing page is copied anyway
+    if [ -f "$iroot/index.html" ] && [ -f "$iroot/dashboard-lib.js" ] && newer_writer "$iroot/.writer"; then :
+    else
+      cmp -s "$HERE/../templates/dashboard-lib.js" "$iroot/dashboard-lib.js" || cp "$HERE/../templates/dashboard-lib.js" "$iroot/dashboard-lib.js"
+      cmp -s "$INDEX_PAGE" "$iroot/index.html" || cp "$INDEX_PAGE" "$iroot/index.html"
+      writer_stamp "$iroot/.writer"
+    fi
   fi
   # generated and sig from the head of data.js (one line; its first bytes)
   hd=""; [ -f "$out/data.js" ] && IFS= read -r -n 300 hd < "$out/data.js"
@@ -1299,6 +1343,22 @@ END {
 # start hook) or quick (a hook tick, a --watch tick) — what the archive part checks and whether branches() runs.
 build() {
   bmode=$1
+  # who wrote last: a data.js without "writer" over a board this version wrote before was rewritten by an older
+  # plugin (older = when we noticed, kept in .older); this version's stamp goes in after the check
+  older=""; wmiss=0
+  if [ -z "$export" ]; then
+    if [ -f "$out/data.js" ]; then
+      hd=""; IFS= read -r -n 300 hd < "$out/data.js"
+      case "$hd" in *'"writer":"'*) ;; *) wmiss=1 ;; esac
+    fi
+    if [ "$wmiss" = 1 ] && [ -f "$out/.writer" ]; then
+      date +%s > "$out/.older.tmp.$$" && mv -f "$out/.older.tmp.$$" "$out/.older"
+    fi
+    older=$(cat "$out/.older" 2>/dev/null)
+    case "$older" in ''|*[!0-9]*) older="" ;; esac
+    [ -z "$older" ] || [ $(( $(date +%s) - older )) -lt "$OLDER_TTL" ] || older=""
+    writer_stamp "$out/.writer"
+  fi
   # the scripts first: a page reloaded during the build never finds a newer index.html without them
   for f in $PAGE_FILES; do
     cmp -s "$HERE/../templates/$f" "$out/$f" || cp "$HERE/../templates/$f" "$out/$f"
@@ -1317,8 +1377,9 @@ build() {
     cat "$out/.archive"
     printf ']'
     autopilot_part
+    [ -z "$older" ] || printf ',"older":%s' "$older"
   } > "$out/.body.new"
-  if [ -f "$out/data.js" ] && cmp -s "$out/.body.new" "$out/.body"; then
+  if [ -f "$out/data.js" ] && [ "$wmiss" = 0 ] && cmp -s "$out/.body.new" "$out/.body"; then
     rm -f "$out/.body.new"
     index_maybe same
     return 0
@@ -1327,7 +1388,7 @@ build() {
   {
     # A tab opened before this layout (summaries here, files in active/) runs the old page, which cannot read
     # it: the guard makes that tab reload itself — index.html was replaced above, before this file.
-    printf 'window.regentActive||location.reload();window.regentBoard({"generated":"%s","sig":"%s",' "$(date '+%Y-%m-%d %H:%M:%S')" "$sig"
+    printf 'window.regentActive||location.reload();window.regentBoard({"generated":"%s","sig":"%s","writer":"%s",' "$(date '+%Y-%m-%d %H:%M:%S')" "$sig" "${MY_VER:-?}"
     cat "$out/.body.new"
     printf '});\n'
   } > "$out/data.js.tmp" && mv -f "$out/data.js.tmp" "$out/data.js"
@@ -1378,6 +1439,8 @@ open_board() {
 # arrives during a build leaves .pending and the running build goes once more. A killed build's lock
 # expires after 5 minutes.
 if [ -n "$hook" ]; then
+  # a newer plugin wrote this board last: nothing, silently (no tracker, no network: only this file is read)
+  newer_writer "$out/.writer" && exit 0
   if [ "$hook" = tool ] && [ -f "$out/.hook-at" ]; then
     last=$(cat "$out/.hook-at" 2>/dev/null)
     [ $(( $(date +%s) - ${last:-0} )) -lt $TOOL_INTERVAL ] && exit 0
@@ -1401,6 +1464,12 @@ if [ -n "$hook" ]; then
   exit 0
 fi
 
+# a build by hand over a board a newer plugin wrote last: nothing written, the INFO line and the board's path
+if [ -z "$export" ] && newer_writer "$out/.writer"; then
+  writer_note "$out/.writer"
+  echo "Board: $out/index.html"
+  exit 0
+fi
 build full
 if [ -n "$export" ]; then
   export_page > "$out/snapshot.html" && mv -f "$out/snapshot.html" "$export" 2>/dev/null \
@@ -1417,6 +1486,12 @@ if [ "$watch" -gt 0 ]; then
   trap 'exit 0' INT TERM
   while :; do
     sleep "$watch"
+    # a newer plugin took the board over: this loop leaves it (once an INFO line) and builds again when it is gone
+    if newer_writer "$out/.writer"; then
+      [ "${wnote:-0}" = 1 ] || { writer_note "$out/.writer"; wnote=1; }
+      continue
+    fi
+    wnote=0
     build quick
   done
 fi
