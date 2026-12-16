@@ -142,6 +142,7 @@ archive|enum:off,mr,in-mr|off
 split|enum:off,propose,auto|propose
 idle.chores|chores|
 idle.every_days|posint|7
+notify.command|str|
 model|str|
 effort|effort|
 model.S|str|

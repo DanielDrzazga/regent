@@ -25,7 +25,7 @@
 #                        the tick to the next candidate. Ends with `ALL <exit> projects= candidates= winner= picked=
 #                        step=`, also in ticks.log (project column `*`)
 #   cmd_status_all       `status --all`: the file, the global lock, the kill switch, the budgets; per project its
-#                        `status` and its candidate (select --print); the order of the candidates now
+#                        `status --tracker` and its candidate (select --print); the order of the candidates now
 #   cmd_report_all [--window YYYY-MM-DD]
 #                        `report --all`: one report, a section per project (each project's `report`, its headings one
 #                        level down)
@@ -176,7 +176,7 @@ cmd_status_all() {
     name=$(basename "$p")
     echo
     echo "== $name (priority $pr): $p"
-    _in_project "$p" status 2>&1 | sed 's/^/   /'
+    _in_project "$p" status --tracker 2>&1 | sed 's/^/   /'
     line=$(_in_project "$p" select --print 2>/dev/null)
     if [ -n "$line" ]; then
       echo "   candidate: $(printf '%s\n' "$line" | cut -f4,5,6 | tr '\t' ' ')"
