@@ -138,7 +138,7 @@ rework.max_rounds|posint|3
 rework.comments|enum:threads,all|threads
 sync_base|enum:off,merge|merge
 conflicts|enum:park,session|park
-archive|enum:off,mr|off
+archive|enum:off,mr,in-mr|off
 split|enum:off,propose,auto|propose
 idle.chores|chores|
 idle.every_days|posint|7

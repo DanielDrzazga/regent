@@ -203,6 +203,25 @@ ap tick
 expect_code 10
 expect_has "SKIP 1 shadow: delivered (the MR would be open)"
 
+name="archive = in-mr: the shadow plan goes verify → archive → deliver, the archive estimated by its size"
+fresh "archive = in-mr"
+issue 1 alice regent,size:S 2026-11-10T10:00:00Z "Small"
+for i in 1 2 3 4 5 6; do ap tick; done
+expect_has "PICK 1 deliver est=0.00"
+expect_eq "$(cut -f3 "$SD/state.tsv" | tr '\n' ' ')" "propose apply apply verify archive deliver "
+grep -q "PICK 1 archive est=1.00 remaining=" "$SD/shadow.log" && ok || bad "no archive pick of 1.00 in shadow.log: $(cat "$SD/shadow.log")"
+expect_eq "$(awk -F '\t' '$4 == "archive" { print $5 }' "$SD/ledger.tsv")" "1.00"
+ap tick
+expect_code 10
+expect_has "SKIP 1 shadow: delivered (the MR would be open)"
+expect_eq "$(writes)" 0
+[ -e "$T/claude.calls" ] && bad "claude started: $(cat "$T/claude.calls")" || ok
+name="… without in-mr the same plan has no archive step"
+fresh
+issue 1 alice regent,size:S 2026-11-10T10:00:00Z "Small"
+for i in 1 2 3 4 5; do ap tick; done
+expect_eq "$(cut -f3 "$SD/state.tsv" | tr '\n' ' ')" "propose apply apply verify deliver "
+
 name="autonomy = spec: propose → spec-review, then waiting for regent-approved; approve → apply"
 fresh "autonomy = spec"
 issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"

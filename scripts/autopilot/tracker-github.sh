@@ -591,7 +591,7 @@ verb_ci_log() {
   done < "$TRK_TMP/failing"
 }
 
-# merged pull requests of autopilot's branches (docs/autopilot.md#archive-after-merge): GitHub lists them only among
+# merged pull requests of autopilot's branches (docs/autopilot.md#archive): GitHub lists them only among
 # the closed ones, by update time
 verb_mr_merged() {
   api_merged "$REPO/pulls?state=closed&sort=updated&direction=desc" \

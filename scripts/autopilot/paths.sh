@@ -21,7 +21,8 @@
 #                             the propose profile, tasks.md included): ai/changes/<change>/ only. apply: everything but
 #                             another change's ai/changes/<name>/ and ai/specs/; sync (the session that resolves a
 #                             merge conflict with the base branch) and dependency-update (the idle chore, no change)
-#                             as apply; archive (/regent:archive after the merge):
+#                             as apply; archive (/regent:archive: after the merge on a branch from the base, or with
+#                             archive = in-mr on the change branch before the MR):
 #                             ai/specs/ and ai/changes/. verify: ai/changes/<change>/
 #                             verification.md and tasks.md (/regent:verify sends fixes to /regent:apply as a
 #                             `## Fixes (round N)` task group). triage: nothing. An empty step: only the every-step rules.

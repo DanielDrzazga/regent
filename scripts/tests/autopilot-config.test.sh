@@ -152,6 +152,14 @@ conf "model.XL = sonnet"
 load; expect_code 1
 expect_has "unknown key 'model.XL'"
 
+name="archive (in-mr): off | mr | in-mr — in-mr is valid, a near miss is an ERROR naming the three"
+conf "archive = in-mr"
+load; expect_code 0
+expect_has "archive = in-mr"
+conf "archive = inmr"
+load; expect_code 1
+expect_has "ERROR ai/autopilot.conf:1 archive: 'inmr' is not one of off | mr | in-mr"
+
 name="jira keys (E17): the two keys and their defaults; jira.api outside cloud | dc and an empty issue type → ERROR"
 conf "# nothing set"
 load; expect_code 0
@@ -463,6 +471,26 @@ good_conf "git.push_url = https://git.example.com/acme/app.git" "type.refactor =
 run "$(at 0 23 0)" doctor; expect_code 0
 expect_has "OK type: refactor = refactor,cleanup · bugfix = off · feature = (none) — the first match in this order wins, none → feature"
 expect_has "OK priority: (none) — highest first, none → last"
+name="doctor: archive = in-mr — an OK line naming the place of the archive; mr on trello or jira — a WARN"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = in-mr"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "OK archive: in-mr — /regent:archive on the change branch before the MR"
+expect_not "archive = mr needs merge requests"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = mr"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_not "OK archive: in-mr"
+expect_not "archive = mr needs merge requests"
+conf "tracker = trello" "tracker.project = b0ard" "archive = mr"
+run "$(at 0 23 0)" doctor
+expect_has "WARN  archive = mr needs merge requests (github|gitlab) — nothing is archived"
+conf "tracker = jira" "tracker.host = acme.atlassian.net" "tracker.project = PROJ" "archive = mr"
+run "$(at 0 23 0)" doctor
+expect_has "WARN  archive = mr needs merge requests (github|gitlab) — nothing is archived"
+conf "tracker = trello" "tracker.project = b0ard" "archive = in-mr"
+run "$(at 0 23 0)" doctor
+expect_has "OK archive: in-mr — /regent:archive on the change branch before the MR"
+good_conf "git.push_url = https://git.example.com/acme/app.git"
+
 name="doctor: model routing — the keys that are set, with the A/B pointer"
 good_conf "git.push_url = https://git.example.com/acme/app.git" "model = opus" "model.S = sonnet" "effort.verify = high"
 run "$(at 0 23 0)" doctor; expect_code 0

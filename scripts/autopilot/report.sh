@@ -128,13 +128,15 @@ _reason() {
   awk 'NF { gsub(/[*`]/, ""); sub(/^#+[ \t]*/, ""); sub(/^Regent autopilot: /, ""); print substr($0, 1, 160); exit }' "$1"
 }
 
-# _tasks_of <key>: "done/total" from the worktree's tasks.md (empty when none)
+# _tasks_of <key>: "done/total" from the worktree's tasks.md (empty when none) — the archived one when the change was
+# archived on its branch (archive = in-mr)
 _tasks_of() {
-  local c
+  local c f w
   c=$(_wt_change "$1")
   [ -n "$c" ] || return 0
-  awk '/^[ \t]*- \[[ xX]\] T-[0-9]+/ { t++; if ($0 ~ /- \[[xX]\]/) d++ } END { if (t) printf "%d/%d", d, t }' \
-    "$(project_dir)/wt/$c/$SD/changes/$c/tasks.md" 2>/dev/null
+  w="$(project_dir)/wt/$c"
+  for f in "$w/$SD/changes/$c/tasks.md" "$w"/"$SD"/changes/archive/*-"$c"/tasks.md; do [ -f "$f" ] && break; done
+  awk '/^[ \t]*- \[[ xX]\] T-[0-9]+/ { t++; if ($0 ~ /- \[[xX]\]/) d++ } END { if (t) printf "%d/%d", d, t }' "$f" 2>/dev/null
 }
 
 # _ticks_in <start-iso> <end-iso>: this project's ticks.log lines inside the window, without time and project:
@@ -153,8 +155,9 @@ _mr_url() {
 }
 
 # _queue_estimate: "<n> <usd>" of the runnable queue — a new issue its whole cycle, one in flight the steps it has left
+# (with archive = in-mr the archive session is one of them)
 _queue_estimate() {
-  local cls prio created key labels title change native size est total=0.00 n=0 per open approved
+  local cls prio created key labels title change native size est total=0.00 n=0 per open approved ar
   while IFS="$TAB" read -r cls prio created key labels title change native <&3; do
     [ -n "$key" ] || continue
     n=$((n + 1))
@@ -165,16 +168,18 @@ _queue_estimate() {
       worktree_path "$change"
       approved=0; _has "$labels" "$L_APPROVED" && approved=1
       next_step "$change" "$approved" "$(issue_autonomy "$labels")" >/dev/null
-      size=$(_size_of_file "$WT/$SD/changes/$change/tasks.md"); [ -n "$size" ] || size=$(_size_label "$labels"); [ -n "$size" ] || size=M
+      size=$(_size_of_file "$WT/$(change_rel "$change")/tasks.md"); [ -n "$size" ] || size=$(_size_label "$labels"); [ -n "$size" ] || size=M
+      ar=0.00; [ "$CFG_ARCHIVE" != in-mr ] || ar=$(select_estimate archive "$size")
       case "$NEXT" in
         apply) per=$(select_estimate apply "$size"); _status "$change"; open=$(( ${TOTAL:-0} - ${DONE:-0} )); [ "$open" -ge 1 ] || open=1
-               est=$(_add "$(_mul "$per" "$open")" "$(select_estimate verify "$size")") ;;
-        verify) est=$(select_estimate verify "$size") ;;
-        propose) est=$(_add "$(select_estimate propose "$size")" "$(_mul "$(select_estimate apply "$size")" "$(_typical_tasks "$size")")" "$(select_estimate verify "$size")") ;;
+               est=$(_add "$(_mul "$per" "$open")" "$(select_estimate verify "$size")" "$ar") ;;
+        verify) est=$(_add "$(select_estimate verify "$size")" "$ar") ;;
+        archive) est=$ar ;;
+        propose) est=$(_cycle_estimate "$size") ;;
         *) est=0.00 ;;
       esac
     else
-      est=$(_add "$(select_estimate propose "$size")" "$(_mul "$(select_estimate apply "$size")" "$(_typical_tasks "$size")")" "$(select_estimate verify "$size")")
+      est=$(_cycle_estimate "$size")
     fi
     total=$(_add "$total" "$est")
   done 3< "$QUEUE"

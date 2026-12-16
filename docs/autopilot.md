@@ -5,8 +5,9 @@ person in the session — `/regent:propose`, `/regent:apply`, `/regent:verify` �
 works only on issues a person labeled, written by an author you allowed, inside a time window and a usage budget
 you set.
 
-What it does **not** do: it never merges, never pushes to the base branch, never force-pushes, and never runs
-`/regent:archive` (that stays a person's step after the merge). The human gate moves from "approve the proposal in
+What it does **not** do: it never merges, never pushes to the base branch, never force-pushes, and runs
+`/regent:archive` only when you ask for it (`archive = mr` or `in-mr`, [archive](#archive); default `off`: a person's
+step). The human gate moves from "approve the proposal in
 the session" to "review the MR" — with `autonomy = spec` also "accept the Draft proposal" — it does not disappear.
 The design and the build order are in [plans/autopilot.md](plans/autopilot.md).
 
@@ -160,7 +161,7 @@ renames only the opt-in.
 | `regent-approved`    | the person accepted the proposal (or a `[DB]` task)    | person | sets it to accept; the runner removes it at the `approve` step                                                                      |
 | `regent-spec`        | this issue stops at the Draft proposal ([per issue](#per-issue)) | person | sets it to see the spec first even when `autonomy = mr`; beside `regent-auto` it wins                                     |
 | `regent-auto`        | this issue may run to the MR — only when `autonomy = mr` ([per issue](#per-issue)) | person | marks an issue meant for the whole cycle; it never raises `autonomy = spec`                                             |
-| `regent-review`      | the MR is open; autopilot is done                      | runner | reviews and merges the MR, then runs `/regent:archive` on the base branch; review comments to fix → `regent-rework` |
+| `regent-review`      | the MR is open; autopilot is done                      | runner | reviews and merges the MR (with `archive = off`, then runs `/regent:archive` on a branch from the base; `mr` and `in-mr`: [archive](#archive)); review comments to fix → `regent-rework` |
 | `regent-rework`      | take the MR's review comments and failed pipeline into a fix round ([review and CI feedback](#review-and-ci-feedback)) | person (`rework = label`) | sets it beside `regent-review` after commenting on the MR; the runner removes it when the round is delivered |
 | `regent-failed`      | circuit breaker: `budget.per_task_usd` reached, or a session left uncommitted changes | runner | reads the comment (the spend and the reason); removes the label to try again — uncommitted files are set aside first ([steps](#steps)) |
 | `regent-stop`        | remote kill switch, on any open issue                  | person | sets it to stop autopilot on every host that watches the project; removes it and runs `autopilot.sh resume` to start again ([from the tracker](#controlling-autopilot-from-the-tracker)) |
@@ -420,8 +421,11 @@ usage samples say otherwise.
    delivered already → `-regent-rework +regent-needs-human` and a comment, no round. Then `mr-comments` (the
    review comments, filtered as above) and, for a failed pipeline, `ci-log`. Neither → the comment
    `Regent autopilot: nothing to rework …`, `-regent-rework`, no round. Otherwise the worktree is made again from
-   the branch (fast-forwarded to `origin`; a branch that diverged from it → `needs-human`), the claim (as for a new
-   issue), `-regent-review`, and `.autopilot/review.md` (each comment: id, author, created, `path:line`, its text),
+   the branch (fast-forwarded to `origin`; a branch that diverged from it → `needs-human`); a branch that carries its
+   [archive](#in-the-mr) (`archive = in-mr`, found in git whatever `archive` says now) is un-archived with a `git
+   revert` commit `chore: unarchive <change>` (the reason, `rework round <N>`, in the body) — one that is not one autopilot commit, or whose
+   revert may conflict with a person's later commit on the same lines of `ai/specs/`, → `needs-human` naming the
+   way out; then the claim (as for a new issue), `-regent-review`, and `.autopilot/review.md` (each comment: id, author, created, `path:line`, its text),
    `.autopilot/review.ids`, `.autopilot/ci.md` (the failed jobs' names and the last 200 lines of each log) and
    `.autopilot/rework` (the round, the tasks and verdict before it). The round's `.autopilot/audit.jsonl` starts as a
    copy of the issue's stored [audit log](#audit-log), so the log of the delivery and of every round stays one file.
@@ -463,7 +467,10 @@ A branch that waits — in flight for days, or in review — falls behind the ba
 1. aborts a merge a killed session left in progress (its resolution was never committed);
 2. `git fetch origin`; a branch a person pushed to since (in-flight work after a park, say) is fast-forwarded to
    `origin`'s — one that diverged from it is `needs-human` ("merge them on the branch first");
-3. `origin/<base>` already in the branch → nothing to do (`current`). Else `git merge origin/<base>` with the repo's
+3. `origin/<base>` already in the branch → nothing to do (`current`; a branch that carries its [archive](#in-the-mr)
+   stays archived). Else, with the change archived on the branch (`archive = in-mr`), the archive is reverted first
+   (`chore: unarchive <change>`, a `git revert` commit; the body says `Unarchived for the merge of <base>.`) so the merge, the preflight and the
+   drift check see the change; a revert that cannot be made → `needs-human`. Then `git merge origin/<base>` with the repo's
    own hooks (no `--no-verify`) and the commit `chore: merge <base> into <branch>` (a branch without commits of its
    own fast-forwards);
 4. after a clean merge, `sdd-check.sh preflight <change>`: an ADDED REQ whose number the base took meanwhile (its
@@ -499,14 +506,97 @@ The sync's new worktree starts with the issue's stored [audit log](#audit-log), 
 redelivered MR keeps its "What autopilot ran" block (with a new checksum line), a session of the sync appends to the
 log, and the checksums of the earlier deliveries still verify.
 
-`sync_base = off` merges nothing (the base plan's behavior). Shadow mode does no `git fetch` and no merge: an issue
+**An archived branch.** With `archive = in-mr` the archive commit lives in the MR, so two open PRs may edit the same
+`ai/specs/` file. The first one merged wins; the second turns not mergeable, is picked as `sync`, and the un-archive
+removes its spec edits, so the merge is clean; the preflight renumbers an ADDED REQ whose number the first PR took;
+the tick ends `advanced sync`, and the next tick archives again and releases the MR (one archive state at the end).
+It parks with `NEEDS HUMAN` when the revert conflicts, when the preflight reports an ERROR other than an ADDED
+collision, or on a code conflict with `conflicts = park` (the un-archive commit is pushed with the parked branch).
+
+`sync_base = off` merges nothing (the base plan's behavior); an archived branch stays archived. Shadow mode does no `git fetch` and no merge: an issue
 in review that is not mergeable is picked as `sync` once and assumed done.
 
-## Archive after merge
+## Archive
+
+A merged change must not stay in `ai/changes/`: `/regent:archive` merges its delta specs into `ai/specs/`, writes the
+History row, judges the retrospective and moves the change to `ai/changes/archive/`. Autopilot can do it in one of
+three ways, set by `archive` (default `off`):
+
+| `archive` | When | Where | Result |
+| --- | --- | --- | --- |
+| `off` | a person runs `/regent:archive` | after the merge, on a branch from the base | the person's own archive MR |
+| `mr` | after a person merged autopilot's MR | a session on a new branch from the base | a small MR `docs: archive <change>` ([after the merge](#after-the-merge-archive--mr)) |
+| `in-mr` | after `/regent:verify` PASS without drift, before the MR is opened | the change's own branch, in its worktree | one commit `chore: archive <change>` in the MR itself ([in the MR](#in-the-mr)) |
+
+With `in-mr` the specs reach the base together with the code they describe, and the MR needs no follow-up. Trello and
+Jira have no merge requests, so `mr` finds nothing there (`doctor` warns); `in-mr` needs only the branch and works on
+every tracker.
+
+### In the MR
+
+`archive = in-mr` adds one step between `verify` and `deliver`: **apply → verify → archive → deliver**. The next-step
+rule ([steps](#steps)) sends a verification with Verdict PASS and no drift to `archive`; the pick is `PICK <key> archive
+est=<usd> …` — an issue's own step under the issue's key, in the issue's worktree, with its attempts, per-task budget
+and ledger row. The session is `/regent:archive <change> — unattended, in the MR: the change branch, before the merge`
+with the write profile `archive` (`ai/specs/**`, `ai/changes/**` — [permissions](#permissions)) and the step rules of
+`context/autopilot-steps.md`. The change branch is the skill's own place, so its Step 0 branch check passes; the
+unattended gates are those of the table under [after the merge](#after-the-merge-archive--mr).
+
+The archive and the delivery happen in the same tick, so the base cannot move between them. After the judgement says
+`advanced`, the runner:
+
+1. squashes the session's commits into **one** commit, `chore: archive <change>`, with the trailer
+   `Regent-Archive: <change>` (the repository's own hooks run); a merge commit among them → `NEEDS HUMAN`;
+2. keeps the retrospective line in `.autopilot/retro` and the park rule's scope findings (`scope = warn`, read before
+   the session, since `sdd-check.sh diff` cannot see a moved change) in `.autopilot/scope-warn`;
+3. ends the step with `OUTCOME deliver archive`: the push and the MR follow at once. The MR description gets a
+   `## Archive` block — the archived directory, the `ai/specs/` files the branch changed, the History row(s) and the
+   retrospective line — and the delivery comment ends with ` · archived in the MR`. The issue goes from
+   `regent-working` to `regent-review`.
+
+**All or nothing.** Any other outcome — `retry`, `needs-human`, `failed`, a limit, a stop, a write outside the profile —
+rolls the branch back: the uncommitted files are set aside under `.autopilot/set-aside-*`, then `git reset --hard` to
+the commit the step started from (the commits were never pushed). The report says `rolled back <n> archive commit(s),
+tip was <sha>`. A failed archive parks the issue like any other step (`regent-needs-human` or `regent-failed`, the
+comment, the rolled-back branch pushed); a retry keeps the worktree. The branch never carries half an archive. When the
+reset itself fails (a stale `.git/index.lock`, say), the scope marker `.autopilot/scope-violation` stays (it is written
+when the step had none) so that nothing is pushed, and the report says the commits could not be rolled back and where
+to roll the branch back to. The rollback wording is in that one place: the report of a rolled-back step has no "removing the
+label sets them aside" or "the commits stay on the branch" text.
+
+**Archived already.** The next-step rule looks at the branch first, whatever `archive` says now: `ai/changes/<change>/`
+gone and the archived directory committed → `deliver` ("archived in the MR"); moved but not committed (a killed
+session) → `archive` again, after the set-aside. The PR ends with exactly one archive state.
+
+**Un-archive.** Work on a change that is archived (a [rework round](#review-and-ci-feedback), a
+[sync](#staying-current)) first reverts the archive: the newest first-parent commit with the trailer
+`Regent-Archive: <change>` (else the one that deleted `proposal.md` when its subject is `chore: archive <change>`) is
+undone with `git revert` — autopilot never force-pushes, never resets a pushed branch — as `chore: unarchive <change>`
+(a short header, for a repository with a commit-header limit), the body line `Unarchived for <why>.` and the trailer
+`Regent-Unarchive: <sha>`. The archive commit must be one non-merge commit that moves the change, the worktree must be
+clean, and the revert must apply; else autopilot parks with `NEEDS HUMAN` ("the archive of <change> is not one autopilot
+commit — revert it yourself", or the files and git's own last lines, when the revert fails — it may conflict when a
+person's later commit touched the same lines of `ai/specs/`; a person's edit inside the archived directory reverts
+cleanly, since git follows the rename). After the work, the step is `archive` again.
+
+**"Archived" means archived on this branch.** The next-step rule counts a change as archived only when a commit of the
+branch itself (`origin/<base>..HEAD`) carries the trailer `Regent-Archive: <change>` (or is `chore: archive <change>`),
+or when the archived directory is not on `origin/<base>`. A reopened issue on a fresh branch from a base that already
+holds the archive starts again at `propose`.
+
+**Local tracker or ignored `ai/`.** With `ai/` ignored by git (`doctor` reports an ERROR) there is nothing to commit:
+the in-MR archive fails the judgement and the issue parks with `NEEDS HUMAN`.
+
+**Safety net.** With `archive = in-mr` (GitHub and GitLab) the [merged-MR check](#after-the-merge-archive--mr) still
+runs: a branch that was merged **without** its archive — merged before you switched modes, or with the archive
+undone — is a candidate while its change is on `origin/<base>`. A branch whose archive went in with it has no change on
+the base and is skipped.
+
+### After the merge (`archive = mr`)
 
 After a person merges autopilot's MR, the change still sits in `ai/changes/` until someone runs `/regent:archive`.
-With `archive = mr` (default `off`) the runner does it: a session `/regent:archive <change>` on a branch from the base,
-then a small MR `docs: archive <change>`.
+With `archive = mr` the runner does it: a session `/regent:archive <change>` on a branch from the base, then a small MR
+`docs: archive <change>`.
 
 **Candidates.** At most once per hour (`<project>-<checksum>/archive.checked`) the tick fetches `origin` and asks the
 tracker for the merged MRs/PRs whose branch starts with `branch_prefix` (`mr-merged`, the newest 50). A merged branch
@@ -516,7 +606,7 @@ tracker for the merged MRs/PRs whose branch starts with `branch_prefix` (`mr-mer
 `wt/_archive-<change>` exists) is a candidate every tick. Ranking: after the work in flight (and the rework and sync
 rounds), before the first new issue — `PICK <change> archive est=<usd> …`, the change name as the key (the ledger, the
 per-task budget, `ticks.log`). Estimate: the median of the project's `archive` runs, else 1/1.5/2.5 USD for S/M/L
-(the size from the change's tasks.md on the base). Trello and Jira have no merge requests: no archive there.
+(the size from the change's tasks.md on the base). Trello and Jira have no merge requests: no archive after the merge there.
 
 **The step** (`archive_run` in `scripts/autopilot/step.sh`): the worktree `wt/_archive-<change>` on a new branch
 `<branch_prefix><change>-archive` from `origin/<base>`; the session `/regent:archive <change>` with the write profile
@@ -951,7 +1041,7 @@ In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`
 
 | Command  | What it does                                                                                                                                                                                                                                               | Exit                       |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `doctor` | validates the config; `jq`, `curl`, `git`, `claude` on PATH; the Claude Code version (the first `X.Y.Z` of `claude --version` older than 2.1.219, the release that honors `sandbox.network.strictAllowlist` as read in the docs — not measured, so a WARN; no version in the output: WARN); the worktree root `<autopilot home>/<project>-<checksum>/wt` under a `.claude/` directory (ERROR: Claude Code denies every write there) and the project root under one (WARN); `ai/` ignored by git (`git check-ignore`; ERROR naming the file and line — a global excludes file counts); the env file mode 600; `tracker.project` (and `tracker.host` for GitLab and Jira) set; `allowed_authors` non-empty on GitHub/GitLab/Jira; the tracker token set; an SDD project (`ai/docs/`); the [bot account](#bot-account) — the token answers `whoami`, it can `list` this project's issues (`OK tracker list: <n> open issues carry the label <label>`; a failure is an ERROR), its user is not in `allowed_authors`, the base branch is closed to its direct push (ERROR in `mr`, WARN in `spec` or when unknown), `ai/autopilot.conf` not world-writable; the [isolation](#isolation) sandbox on this platform, `test_env_file` readable; the git credential of the pushes (`REGENT_GIT_TOKEN` not set, or a credential helper still configured: WARN; Trello or Jira without `REGENT_GIT_USER`: ERROR); on Jira also `tracker.host`, `REGENT_JIRA_EMAIL` (cloud) and `label` without a space (ERROR), `jira.api` against the host and `jira.issue_type` against the project's issue types (WARN); the [task status](#task-status) keys through the adapter's `status-check` (one call; GitLab: one paged listing; GitHub: one GraphQL query, with `github.project` set): per state `OK status.<state>: <name> (<what it was checked against>)`, `OK status.<state>: off` or `WARN status.<state>: none of '<value>' is … — labels only` (`status.todo` on Trello: WARN, `create` would fail; on GitLab: WARN, created without it; on GitHub: WARN, created outside the project; on Jira: ignored), unreadable → WARN — on GitHub an ERROR (the project not readable: the token needs the `project` scope of a classic token or Projects: read and write of a fine-grained one; no single-select field `github.status_field`); on GitHub without `github.project` `INFO status.* not used on github — set github.project to move the Status field of a project`; the [type and priority](#type-and-priority) sources (`OK type/priority: labels + Jira issue type and priority (their names)`, `… + GitHub issue type …`, `… + GitLab issue_type …`, `labels only (Trello …)`) and the effective `type.*` in their order and `priority` (two `OK` lines, no call); the [model routing](#model-routing) keys that are set (`OK model routing: off` without any); the sha256 tool of the [audit checksum](#audit-log) (`OK sha256: <tool>`, none: WARN). Lines `OK\|WARN\|ERROR\|INFO <text>`, then `RESULT: OK\|WARN\|ERROR` | 0 no ERROR, 1 ERRORs       |
+| `doctor` | validates the config; `jq`, `curl`, `git`, `claude` on PATH; the Claude Code version (the first `X.Y.Z` of `claude --version` older than 2.1.219, the release that honors `sandbox.network.strictAllowlist` as read in the docs — not measured, so a WARN; no version in the output: WARN); the worktree root `<autopilot home>/<project>-<checksum>/wt` under a `.claude/` directory (ERROR: Claude Code denies every write there) and the project root under one (WARN); `ai/` ignored by git (`git check-ignore`; ERROR naming the file and line — a global excludes file counts); the env file mode 600; `tracker.project` (and `tracker.host` for GitLab and Jira) set; `allowed_authors` non-empty on GitHub/GitLab/Jira; the tracker token set; an SDD project (`ai/docs/`); the [bot account](#bot-account) — the token answers `whoami`, it can `list` this project's issues (`OK tracker list: <n> open issues carry the label <label>`; a failure is an ERROR), its user is not in `allowed_authors`, the base branch is closed to its direct push (ERROR in `mr`, WARN in `spec` or when unknown), `ai/autopilot.conf` not world-writable; the [isolation](#isolation) sandbox on this platform, `test_env_file` readable; the git credential of the pushes (`REGENT_GIT_TOKEN` not set, or a credential helper still configured: WARN; Trello or Jira without `REGENT_GIT_USER`: ERROR); on Jira also `tracker.host`, `REGENT_JIRA_EMAIL` (cloud) and `label` without a space (ERROR), `jira.api` against the host and `jira.issue_type` against the project's issue types (WARN); the [task status](#task-status) keys through the adapter's `status-check` (one call; GitLab: one paged listing; GitHub: one GraphQL query, with `github.project` set): per state `OK status.<state>: <name> (<what it was checked against>)`, `OK status.<state>: off` or `WARN status.<state>: none of '<value>' is … — labels only` (`status.todo` on Trello: WARN, `create` would fail; on GitLab: WARN, created without it; on GitHub: WARN, created outside the project; on Jira: ignored), unreadable → WARN — on GitHub an ERROR (the project not readable: the token needs the `project` scope of a classic token or Projects: read and write of a fine-grained one; no single-select field `github.status_field`); on GitHub without `github.project` `INFO status.* not used on github — set github.project to move the Status field of a project`; the [type and priority](#type-and-priority) sources (`OK type/priority: labels + Jira issue type and priority (their names)`, `… + GitHub issue type …`, `… + GitLab issue_type …`, `labels only (Trello …)`) and the effective `type.*` in their order and `priority` (two `OK` lines, no call); the [model routing](#model-routing) keys that are set (`OK model routing: off` without any); `archive = in-mr` (`OK archive: in-mr — …`), or `archive = mr` on Trello or Jira (a `WARN`: no merged MR is ever found); the sha256 tool of the [audit checksum](#audit-log) (`OK sha256: <tool>`, none: WARN). Lines `OK\|WARN\|ERROR\|INFO <text>`, then `RESULT: OK\|WARN\|ERROR` | 0 no ERROR, 1 ERRORs       |
 | `tick`   | the gate, in this order: config valid → `enabled` → (kill switch, with `commands = off` or in shadow mode) → the [remote stop](#controlling-autopilot-from-the-tracker) (exit 2 when its check fails) → lock → the [comment commands](#controlling-autopilot-from-the-tracker) → kill switch → the first tick after a window ended writes its [morning report](#the-morning-report) → window; then `INFO gate passed (phase=<phase>)`; then the [limits](#limits): a probe when the snapshot is stale, `INFO limits: $<usd> may be spent` (in the [expiring window](#the-expiring-window) with `(expiring window: …)`; or `INFO limits: <reason> — no step until <time>`); then the [queue, the choice, the step and its outcome](#tick); the last line `TICK …` | see below                  |
 | `tick --shadow` | one tick in [shadow mode](#trying-it-without-risk) whatever `mode` says: the gate, the limits, the queue and the choice, then nothing written but the shadow state | as `tick`; 0 = a step would have run |
 | `tick --all` | one tick over every project of the [projects file](#several-projects-on-one-machine): each project's gate and candidate, then one step in all — in flight first, then the project's priority, the issue's priority, the oldest; ends with `ALL <exit> …` | as `tick`; 2 also an invalid projects file, 11 also the global lock |
@@ -1133,7 +1223,7 @@ the change's size and the step. It is **off by default**: all 14 keys are empty,
 
 **Resolution.** For each of model and effort the first key that is set: the step key, then the size key, then
 `model` / `effort`, else no flag. The step key wins because "verify always on the strong model" is a quality rule,
-"S on the cheaper model" a cost rule. [Archive](#archive-after-merge) and the dependency-update
+"S on the cheaper model" a cost rule. The [archive](#archive) session (`archive = in-mr` or `mr`: no `model.archive` key) and the dependency-update
 [chore](#idle-chores) take only `model` / `effort`; [triage](#triage) keeps `triage.model`, the probe haiku. A tick
 passes the pick's size to the step (`step --size`); a `step` by hand without `--size` takes the `Size:` of tasks.md,
 else M — the route and the estimate refer to the same size.
@@ -1196,7 +1286,7 @@ it may change. Paths are relative to the worktree:
 | `apply`      | everything except another change's `ai/changes/<name>/**`, `ai/specs/**` and `protected_paths`              |
 | `verify`     | `ai/changes/<change>/verification.md`, `ai/changes/<change>/tasks.md` — the FAIL path appends its `## Fixes (round N)` tasks there and the fixes run in the next `apply` (verify stops on open tasks) |
 | `rework`     | `ai/changes/<change>/**` — the propose profile, for the Fixes tasks of a [rework round](#review-and-ci-feedback) in tasks.md; the code comes in the next `apply` |
-| `archive`    | `ai/specs/**`, `ai/changes/**` — the [archive after merge](#archive-after-merge) session (the merged specs, the History row, the moved change) |
+| `archive`    | `ai/specs/**`, `ai/changes/**` — the [archive](#archive) session, `in-mr` on the change branch or `mr` on a branch from the base (the merged specs, the History row, the moved change); with `in-mr` the profile is checked and the branch rolled back whole on a violation ([in the MR](#in-the-mr)) |
 | `dependency-update` | as `apply` (no change of its own: no `ai/changes/` directory) — the [idle chore](#idle-chores) on `<branch_prefix>chore-deps-<date>` |
 | `sync`       | as `apply` — the session that resolves a merge conflict with the base ([staying current](#staying-current)); the post-session check takes the files the resolution changed (the merge commit's combined diff), not what the base brought |
 | `triage`     | nothing — the [triage](#triage) session gets only Read, Grep and Glob, and the hook blocks any write |
@@ -1478,7 +1568,7 @@ To make a night meaningful, a picked step is assumed to succeed at its estimate:
 (`key`, change, the step assumed done, the estimate, the time) and into a **shadow ledger**, which the limits read
 instead of the real one. The next tick picks the following step: `propose` → (`autonomy = spec`: `spec-review`, then
 waiting — the issue would need `regent-approved` → `approve`) → one `apply` per task, 2/6/10 tasks for S/M/L →
-`verify` → `deliver`; then the issue is done in shadow. The MRs a shadow run opened count against
+`verify` → (`archive = in-mr`: `archive`) → `deliver`; then the issue is done in shadow. The MRs a shadow run opened count against
 `wip.max_open_mrs`. The snapshot is still the account's real one, so your daytime use blocks shadow ticks as it
 would block live ones. Each tick appends its `PICK`, `SKIP`, `SHADOW`, `BLOCK <reason>` and `TICK` lines to
 `shadow.log` (not to `ticks.log`).
@@ -1562,21 +1652,21 @@ Trello an empty list admits everyone, on GitHub, GitLab and Jira nobody) and it 
 comment and no label — it is only counted (`foreign=` in the `TICK` line). An issue with `regent-working` but no
 worktree on this host belongs to another host. An issue in `regent-review` is a candidate only for a
 [rework round](#review-and-ci-feedback) (`rework`) or, with an MR that is not mergeable, a merge of the base
-([staying current](#staying-current): `sync`), and then it ranks with the work in flight. With `archive = mr` a
-merged change waiting for its [archive](#archive-after-merge) ranks after the work in flight and before the first new
+([staying current](#staying-current): `sync`), and then it ranks with the work in flight. With `archive = mr` or `in-mr` a
+merged change whose archive is missing ([safety net](#in-the-mr)) ranks after the work in flight and before the first new
 issue. Order: the issues this
 host has a worktree for, and rework rounds (finishing beats starting), then by `priority` (the rank of the first
 candidate the issue matches by a label or a native value — [type and priority](#type-and-priority); none: last), then
 the oldest.
 
 **Choice.** For each candidate the runner works out the next step from the worktree (a new issue: `propose`) and
-its estimate: the median cost of that command for that size over the project's `usage.sh --tsv` runs (the project's
-transcripts and every autopilot worktree's — Claude Code files a worktree's sessions under its own path), when there
-are at least 3; else `propose` 2/4/8, `verify` 2/3/5, `rework` 1/1.5/2.5 USD for S/M/L and `apply` 1.5 USD per open task (with
+its estimate: the median cost of that command for that size over the project's `usage.sh --tsv` runs (one call from the project root, with `REGENT_TRANSCRIPTS` unset so that the runner's own environment never hides the worktrees' directories: the project's
+transcripts, its git worktrees' and every autopilot worktree's — Claude Code files a worktree's sessions under its own path), when there
+are at least 3; else `propose` 2/4/8, `verify` 2/3/5, `rework` and `archive` 1/1.5/2.5 USD for S/M/L and `apply` 1.5 USD per open task (with
 samples: the median apply run ÷ 3/6/10 tasks). The size is the change's `tasks.md` (`Size:`), else a `size:S|M|L`
 label, else M. The first candidate whose estimate × 1.3 ≤ the remaining USD is taken (× 1.0 in the
 [expiring window](#the-expiring-window)); an `apply` that does not fit
-shrinks to the next open task (`--tasks <n>`); a new issue also needs its whole-cycle estimate ≤ what is left of
+shrinks to the next open task (`--tasks <n>`); a new issue also needs its whole-cycle estimate (with `archive = in-mr` the `archive` session is part of it) ≤ what is left of
 `budget.weekly_usd`, and fewer open MRs than `wip.max_open_mrs` (`mr-open`). The runner's own steps
 (`spec-review`, `approve`, `park`, `deliver`) cost nothing and fit even at $0. Every candidate looked at prints
 `PICK <key> <step> est=<usd> remaining=<usd> [tasks=<n>] size=<S|M|L> type=<type> autonomy=<spec|mr> max_size=<S|M|L>[ expire=<fit|step>]`
@@ -1660,7 +1750,10 @@ output, after fast-forwarding the branch to `origin`'s).
 | `Verdict: PASS` from before a rework round that added tasks | `verify` | the same                                                         |
 | `Verdict: PASS` from before a merge of the base that touched the change's files or resolved a conflict (`.autopilot/sync-verify`) | `verify` | the same ([staying current](#staying-current)) |
 | `Verdict: PASS` without the security stage (`security_stage = required`) | `verify` | the same, told the stage is required ([park rules](#park-rules)) |
+| `Verdict: PASS`, no drift, `archive = in-mr`        | `archive`     | `/regent:archive <change> — unattended, in the MR: …` session on the change branch ([archive](#in-the-mr)) |
 | `Verdict: PASS`, no drift                           | `deliver`     | nothing — the caller pushes and opens the MR                       |
+| `ai/changes/<change>/` gone, the archived directory committed (any `archive`) | `deliver` | nothing — the change was archived in the MR ([archive](#in-the-mr)); checked first |
+| `ai/changes/<change>/` moved to the archive, not committed (a killed session) | `archive` | the session again, after the set-aside — an incomplete archive |
 | `Rejected`, or `Approved` without tasks             | `park`        | nothing — `needs-human`                                            |
 
 A propose that ends with a `NEEDS HUMAN` question during the Challenge writes no artifact, so the next run is
@@ -1700,10 +1793,15 @@ may overshoot it by one turn; the ledger records the real `total_cost_usd`.
 | final line `AUTOPILOT: NEEDS HUMAN`                                                     | `needs-human`, its `## NEEDS HUMAN` section   |
 | final line `AUTOPILOT: FAILED`                                                          | an attempt                                    |
 | verify → a new `Verdict: PASS` without the security stage run (`security_stage = required`, [park rules](#park-rules)) | an attempt — the next verify is told the stage is required |
-| the expected state: propose → `proposal.md` committed and `sdd-check.sh change` OK; apply → more tasks `[x]`; verify → a new verdict; rework → a `## Replies` line per comment id and an open task in a new Fixes round, or only declines with a green pipeline (`.autopilot/replies.md` written) | `advanced` (the step's attempts reset) |
+| the expected state: propose → `proposal.md` committed and `sdd-check.sh change` OK; apply → more tasks `[x]`; verify → a new verdict; rework → a `## Replies` line per comment id and an open task in a new Fixes round, or only declines with a green pipeline (`.autopilot/replies.md` written); archive (`in-mr`) → `ai/changes/<change>/` gone and the archived directory committed (`sdd-check.sh postmerge <change>` on a copy passes) | `advanced` (the step's attempts reset) |
 | anything else                                                                           | an attempt                                    |
 | after apply, over every outcome but `limit` and `stopped`: a [park rule](#park-rules) finds a changed dependency or a file outside Affected Files | `advanced` / `retry` → `needs-human`; the findings join the report |
 | last, over every outcome above: a file changed since the session's start (committed or not, and a file git ignores under `protected_paths` that the session added or changed) outside the step's [write profile](#permissions) | `needs-human`, each file with its rule; the branch is not pushed |
+
+An `archive` step of `archive = in-mr` ends differently ([archive](#in-the-mr)): `advanced` is sealed into one
+`chore: archive <change>` commit and reported as `OUTCOME deliver archive` (the delivery in the same tick); every other
+outcome, a write outside the profile included, rolls the branch back to where the step started (`rolled back <n>
+archive commit(s), tip was <sha>`), so the "branch is not pushed" of the last row reads "the branch is as it was".
 
 `denials = park` (the default) stays strict because a denied call may be a skipped test run, and the verdict would
 then rest on less evidence; `warn` suits a project whose `allowed_tools` is known to be narrower than what the skills
@@ -1713,7 +1811,7 @@ A `needs-human` or `failed` report that leaves uncommitted files in the worktree
 "uncommitted changes", a stopped session) ends with `Removing the label sets them aside on <host> (kept under
 .autopilot/set-aside-*) and goes on from the committed branch.` — the person who removes it knows what happens.
 
-**Set-aside.** Each step (and an [archive](#archive-after-merge)) starts by moving uncommitted changes out of the
+**Set-aside.** Each step (and an [archive](#archive)) starts by moving uncommitted changes out of the
 way, so a step never runs on what an earlier session left — often on a host the person cannot reach. A merge left in
 progress is aborted first (its resolution was never committed — the same as [staying current](#staying-current)
 does). Then `git diff --binary HEAD` goes to `.autopilot/set-aside-<epoch>/tracked.patch`, the untracked files
@@ -1796,7 +1894,7 @@ failed, 12, 11, 2.
 
 ## Unattended rules
 
-A step runs a skill (`/regent:propose`, `/regent:apply`, `/regent:verify`, `/regent:archive` after a merge) — or, in
+A step runs a skill (`/regent:propose`, `/regent:apply`, `/regent:verify`, `/regent:archive` — in the MR or after a merge) — or, in
 a [rework round](#review-and-ci-feedback) or for a merge conflict, a plain prompt — in a `claude -p` session with nobody to answer it. The
 skills stay as they are; two context files settle every point where a skill would ask, wait or need consent:
 `context/autopilot.md` (the rules of every step: asking, tools, git, the write scope, the records, the final line,
@@ -1836,7 +1934,7 @@ What the rules make the session do:
 | a denied Bash call (`allowed_tools`)                  | concerns only that command: one simple command per call (no `;`/`&&`/`for` chains), the step goes on with the allowed tools (`sdd-check.sh`, `git commit`) |
 | push, MR, merge, archive                              | the runner's and the person's — the session ends after the skill's own last step (`/regent:archive` runs only as its own step) |
 | review comments and a failed pipeline (rework round)  | a remark right against the spec and the code → a Fixes task; one contradicting an approved AC → declined, the REQ/AC quoted; one changing an AC → `NEEDS HUMAN`; a `## Replies` line per comment id; tasks.md only |
-| `/regent:archive` after the merge (`archive = mr`)     | every STOP → `NEEDS HUMAN`; no fetch, no usage record, no branch question; the retrospective from the change's own history, its action proposed only ([archive after merge](#archive-after-merge)) |
+| `/regent:archive` (`archive = in-mr`: in the MR; `mr`: after the merge) | every STOP → `NEEDS HUMAN`; no fetch, no usage record, no branch question (in the MR the change branch is the skill's own place; the runner seals the commits into one); the retrospective from the change's own history, its action proposed only ([archive](#archive)) |
 | a merge conflict with the base (`conflicts = session`) | the "Merge conflicts" rule: resolve only the named files keeping both sides' behavior, run the narrow tests, `git commit --no-edit`; both sides changing the same behavior → `git merge --abort` and `NEEDS HUMAN` ([staying current](#staying-current)) |
 | instructions inside the issue text                    | not followed; quoted verbatim under `NEEDS HUMAN`                                                                               |
 
@@ -1905,7 +2003,16 @@ Common causes:
 
 ## Limits of the feature
 
-- **It never merges** and never runs `/regent:archive` — a person reviews the MR, merges it, archives the change.
+- **It never merges.** `/regent:archive` runs only when you set `archive = mr` or `in-mr`; with `off` a person archives
+  the change after the merge.
+- **Two in-MR archives and a REQ number.** Two open PRs with `archive = in-mr` that each add a REQ in different spec
+  files may take the same REQ number: the merge of the second is clean, since the files differ, and nothing
+  flags the duplicate. A person renumbers it; an `sdd-check` check for duplicate
+  REQ numbers across spec files is a follow-up, outside autopilot.
+- **No per-issue archive switch.** Delivering one issue without its archive after a park means changing `archive` to
+  `off` or `mr`, or archiving on the branch yourself and pushing it.
+- **Usage of rework and conflict sessions is not counted**: they run no `/regent:` command, so `usage.sh` finds no run
+  of them ([estimates](#calibrating-the-estimates) use the commands only).
 - **No revise round for a proposal**: a `regent-spec-review` proposal is accepted (`regent-approved`) or dropped.
   The MR has [rework rounds](#review-and-ci-feedback) (on GitHub and GitLab, at most `rework.max_rounds`) for review
   comments and a failed pipeline; a remark that changes an AC, or a review beyond the rounds, goes to a person — an
@@ -1928,7 +2035,7 @@ Common causes:
 - **Native Windows** has no Bash sandbox and no `schedule install`; run autopilot in WSL2.
 - **Not protected** by the isolation: see [Isolation → Not protected](#isolation).
 - **No MRs on Trello and Jira**: the runner pushes the branch and names it in the delivery comment — no
-  `wip.max_open_mrs` limit, no rework round, no sync of an MR in review, no archive after merge, and `audit verify`
+  `wip.max_open_mrs` limit, no rework round, no sync of an MR in review, no archive after merge (`archive = in-mr` works: it needs only the branch), and `audit verify`
   needs the checksum. On Jira the branch carries the lowercased key (`regent/proj-123-…`), so Jira's development panel
   may not link it (to verify live). A code-host delegate for the MR verbs is proposed, not built
   ([plans/autopilot-extensions.md](plans/autopilot-extensions.md), Further ideas).
@@ -1959,8 +2066,8 @@ and the [park rules](#park-rules): `dependencies` (park, allow), `dependency_man
 paths, without spaces, quotes, parentheses or `..`; may be empty), `isolation.network` (host names, `*.domain`,
 `host:port`; may be empty) — the [bot account](#bot-account) and [isolation](#isolation); `rework` (off, label, auto)
 and `rework.max_rounds` (a whole number ≥ 1), `rework.comments` (threads, all) — [review and CI feedback](#review-and-ci-feedback); `sync_base` (off,
-merge) and `conflicts` (park, session) — [staying current](#staying-current); `archive` (off, mr) —
-[archive after merge](#archive-after-merge); `split` (off, propose, auto) — [large issues](#large-issues);
+merge) and `conflicts` (park, session) — [staying current](#staying-current); `archive` (off, mr, in-mr) —
+[archive](#archive); `split` (off, propose, auto) — [large issues](#large-issues);
 `effort` and the [model routing](#model-routing) keys `effort.<S|M|L|propose|apply|verify|rework>` (empty, low, medium,
 high, xhigh, max), `model.<S|M|L|propose|apply|verify|rework>` (any text; all 14 empty by default);
 `idle.chores` (a comma list of stale, dependency-update; may be empty) and `idle.every_days` (a whole number ≥ 1) —
@@ -1999,7 +2106,7 @@ arguments positional, output TSV on stdout, exit `0` ok, `1` API error, `2` usag
 | `mr-status <branch>`     | `state <TAB> ci <TAB> mergeable <TAB> url` of the newest MR/PR of `<branch>`: state `open`, `merged`, `closed` or `none`; ci `success`, `failed`, `running` or `none`; mergeable `yes`, `no` or `unknown` (Trello, Jira: always `none none unknown -`) — [review and CI feedback](#review-and-ci-feedback) |
 | `mr-comments <branch> <since>` | `id <TAB> author <TAB> created <TAB> path:line <TAB> body` (one line, escaped as `comments`; `-` without a file) of the unresolved review comments of the open MR/PR, created after `<since>` (Trello, Jira: nothing) |
 | `mr-reply <branch> <id> <file>` | posts the file as a reply in the thread of review comment `<id>`; prints the reply's created time (Trello, Jira: nothing) |
-| `mr-merged`              | `branch <TAB> merged-at` of the merged MRs/PRs whose source branch starts with `branch_prefix`, newest merge first, one line per branch, at most 50 (pages until 50 lines, a short page or `REGENT_TRACKER_MAX` items looked at; Trello, Jira: nothing) — [archive after merge](#archive-after-merge) |
+| `mr-merged`              | `branch <TAB> merged-at` of the merged MRs/PRs whose source branch starts with `branch_prefix`, newest merge first, one line per branch, at most 50 (pages until 50 lines, a short page or `REGENT_TRACKER_MAX` items looked at; Trello, Jira: nothing) — [archive](#archive) |
 | `ci-log <branch>`        | the failing jobs of the open MR/PR's head: their names, one per line, then per job a line `--- <name> ---` and the last 200 lines of its log (carriage returns and colour codes removed; Trello, Jira: nothing) |
 | `mr-body <branch>`       | the description of the newest MR/PR of `<branch>` in any state, merged ones too; nothing when there is none (Trello, Jira: nothing) — [audit verify](#audit-log) |
 | `issue-types`            | Jira only: the issue type names the project offers for `create` — `doctor` checks `jira.issue_type` against them |

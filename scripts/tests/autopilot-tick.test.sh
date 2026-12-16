@@ -165,6 +165,18 @@ verification() {
   git add -f "${REGENT_SDD_DIR:-ai}/changes/$1/verification.md" >/dev/null
   git commit -q -m "docs: verify $1" >/dev/null
 }
+# archive_change <change>: what /regent:archive does to the tree (archive = in-mr): the delta merged into
+# <SDD dir>/specs/demo.md with a History row, the change moved to <SDD dir>/changes/archive/ (the caller commits)
+archive_change() {
+  local c=$1 d=${REGENT_SDD_DIR:-ai}
+  mkdir -p "$d/specs" "$d/changes/archive"
+  { if [ -f "$d/specs/demo.md" ]; then cat "$d/specs/demo.md"; else printf '# Spec: demo\n'; fi
+    printf '\n'; sed -n '/^### REQ-/,$p' "$d/changes/$c/specs/demo.md"
+    printf '\n## History\n\n| Date | Change | Type | Description |\n|------|--------|------|-------------|\n| 2026-11-16 | %s | feature | A ping endpoint. |\n' "$c"
+  } > "$d/specs/demo.md.new" && mv "$d/specs/demo.md.new" "$d/specs/demo.md"
+  git mv "$d/changes/$c" "$d/changes/archive/2026-11-16-$c"
+  git add -f "$d/specs/demo.md"
+}
 EOF
 
 # The fake claude follows the prompt like a session would: propose writes the change (Approved when
@@ -209,6 +221,16 @@ AUTOPILOT: DONE" ;;
 ## MR description
 
 Adds GET /ping answering pong (the AC: it works → ping.test.ts).
+
+AUTOPILOT: DONE" ;;
+  "/regent:archive "*)
+    archive_change "\$C"
+    d=\${REGENT_SDD_DIR:-ai}
+    git commit -q -m "chore: archive \$C" -- "\$d/specs/demo.md" "\$d/changes/\$C" "\$d/changes/archive/2026-11-16-\$C"
+    result success 1.0 "## Archive: \$C
+
+## Retrospective
+NO FINDINGS
 
 AUTOPILOT: DONE" ;;
   *) result success 0.001 "ok" ;;
@@ -813,6 +835,114 @@ expect_eq "$(git -C "$S/origin.git" rev-parse regent/7-add-ping-endpoint)" "$(gi
 name="… then the issue is done for autopilot"
 tick
 expect_code 10; expect_has "SKIP 7 regent-review"
+
+# ================================================================== archive = in-mr (docs/autopilot.md#archive)
+name="GitHub, in-mr: propose → apply → verify → archive and deliver in one tick; the PR carries the archive"
+fresh github "autonomy = mr" "archive = in-mr"
+issue 7 alice regent 2026-11-10T10:00:00Z "Add ping endpoint"
+for i in 1 2 3; do tick; done
+expect_has "OUTCOME advanced verify"
+tick
+expect_code 0
+expect_has "PICK 7 archive est=1.50"
+expect_has "OUTCOME deliver archive"
+expect_has "TICK 0 phase=window picked=7 step=archive outcome=deliver"
+expect_eq "$(labels_of 7)" "regent,regent-review"
+c=7-add-ping-endpoint
+body=$(jq -r '.mrs[0].body' "$STATE")
+printf '%s\n' "$body" | grep -qx '## Archive' && ok || bad "no ## Archive block in the PR: $body"
+printf '%s\n' "$body" | grep -qF "| 2026-11-16 | $c | feature | A ping endpoint. |" && ok || bad "no History row in the PR: $body"
+printf '%s\n' "$body" | grep -qF -- '- `ai/specs/demo.md`' && ok || bad "the changed spec file is not listed in the PR: $body"
+printf '%s\n' "$body" | grep -qF "ai/changes/archive/2026-11-16-$c" && ok || bad "the archived directory is not named in the PR: $body"
+printf '%s\n' "$body" | grep -qx 'NO FINDINGS' && ok || bad "no retrospective line in the PR: $body"
+printf '%s\n' "$body" | grep -qF '(`ai/changes/archive/2026-11-16-7-add-ping-endpoint/verification.md`)' && ok || bad "the verification path is not the archived one: $body"
+printf '%s\n' "$body" | grep -qx 'Closes #7' && ok || bad "Closes not in the PR"
+printf '%s\n' "$body" | grep -qF 'sessions · branch' && ok || bad "no cost line"
+comments_of 7 | tail -n 1 | grep -q "^Regent autopilot: delivered on hostA, branch \`regent/$c\` — https://github.com/acme/app/pull/1 · archived in the MR\. ≈ " && ok || bad "deliver comment: $(comments_of 7 | tail -n 1)"
+awk -F '\t' '$3 == "7" && $4 == "archive"' "$H/ledger.tsv" | grep -q . && ok || bad "no ledger row of the issue key with step archive: $(cat "$H/ledger.tsv")"
+expect_eq "$(git -C "$S/origin.git" log --format=%s "regent/$c" | grep -c '^chore: archive')" 1
+git -C "$S/origin.git" show -s --format=%B "regent/$c" | grep -qx "Regent-Archive: $c" || git -C "$S/origin.git" log --format=%B "regent/$c" | grep -qx "Regent-Archive: $c" && ok || bad "no trailer on the pushed branch"
+git -C "$S/origin.git" cat-file -e "regent/$c:ai/changes/$c/proposal.md" 2>/dev/null && bad "ai/changes/$c on the pushed branch" || ok
+git -C "$S/origin.git" cat-file -e "regent/$c:ai/changes/archive/2026-11-16-$c/proposal.md" && ok || bad "no archived directory on the pushed branch"
+[ -e "$WTROOT/$c" ] && bad "worktree not removed" || ok
+name="… the report counts the issue as delivered (a deliver outcome)"
+expect_eq "$(grep -c 'picked=7 step=archive outcome=deliver' "$H/ticks.log")" 1
+name="… then the issue is done for autopilot"
+tick
+expect_code 10; expect_has "SKIP 7 regent-review"
+
+name="in-mr with scope = warn: a file outside Affected Files read before the archive reaches the PR"
+fresh github "autonomy = mr" "archive = in-mr" "scope = warn"
+issue 7 alice regent 2026-11-10T10:00:00Z "Add ping endpoint"
+tick
+scenario ascope 'echo "// outside" > docs-extra.md; git add -f docs-extra.md; git commit -q -m "feat: outside"
+sed -i.bak "s/^- \[ \] T-/- [x] T-/" ai/changes/$C/tasks.md; rm -f ai/changes/$C/tasks.md.bak; git commit -qam "feat: tasks"
+result success 1.0 "Tasks done.
+AUTOPILOT: DONE"'
+tick
+SC=""
+tick; tick
+expect_has "OUTCOME deliver archive"
+jq -r '.mrs[0].body' "$STATE" | grep -qF '**WARN** files outside Affected Files: `docs-extra.md`' && ok || bad "no scope WARN in the PR: $(jq -r '.mrs[0].body' "$STATE")"
+
+name="in-mr, an SDD directory sdd: the archive goes under sdd/ and the PR names it"
+FRESH_SD=sdd fresh github "autonomy = mr" "archive = in-mr"
+issue 8 alice regent 2026-11-10T10:00:00Z "Add ping endpoint"
+for i in 1 2 3 4; do tick; done
+expect_has "OUTCOME deliver archive"
+git -C "$S/origin.git" cat-file -e "regent/8-add-ping-endpoint:sdd/changes/archive/2026-11-16-8-add-ping-endpoint/proposal.md" && ok || bad "no archived directory under sdd/"
+git -C "$S/origin.git" cat-file -e "regent/8-add-ping-endpoint:ai" 2>/dev/null && bad "an ai/ directory on the branch" || ok
+jq -r '.mrs[0].body' "$STATE" | grep -qF -- '- `sdd/specs/demo.md`' && ok || bad "PR: $(jq -r '.mrs[0].body' "$STATE")"
+
+name="in-mr: a new issue's whole-cycle estimate includes the archive session (the weekly budget check)"
+fresh github "autonomy = mr" "archive = in-mr" "budget.weekly_usd = 17"
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping endpoint"
+tick
+expect_code 12
+expect_has "SKIP 1 whole cycle est=17.50 > weekly remaining=17.00"
+name="… the same budget without in-mr: the cycle is 16.00 and fits"
+fresh github "autonomy = mr" "budget.weekly_usd = 17"
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping endpoint"
+tick
+expect_code 0
+expect_has "PICK 1 propose est=4.00"
+
+name="in-mr: the archive estimate is the median of ≥ 3 usage runs of /regent:archive of that size"
+fresh github "autonomy = mr" "archive = in-mr"
+issue 1 alice regent,size:S 2026-11-10T10:00:00Z "Sized"
+mkdir -p "$P/ai/changes/archive/2026-01-01-old"
+printf 'Total: 2 tasks | Size: S\n' > "$P/ai/changes/archive/2026-01-01-old/tasks.md"
+for r in 1:0.50 2:0.70 3:0.60; do
+  printf 'R\tr%s\told\t/regent:archive\t1.5.0\ts\t0\t1\t1\t1\n' "${r%%:*}"
+  printf 'M\tr%s\topus\tmedium\tmain\t1\t1\t0\t0\t0\t1\t%s\n' "${r%%:*}" "${r#*:}"
+done > "$S/usage.tsv"
+REGENT_AUTOPILOT_USAGE_TSV="$S/usage.tsv" fn 'TICK_TMP=$(mktemp -d); select_estimate archive S; _cycle_estimate S; rm -rf "$TICK_TMP"'
+expect_eq "$out" "$(printf "0.60\n%s" "$(awk 'BEGIN { printf "%.2f", 2 + 1.5 * 3 + 2 + 0.6 }')")"
+
+name="usage records: one session cache for the project, the per-directory caches of an earlier version copied in once"
+fresh github
+pd="$H/proj-$(cd "$P" && pwd | cksum | cut -d' ' -f1)"
+mkdir -p "$pd/usage-cache/-old-wt-dir"
+printf 'R\told-session-run\n' > "$pd/usage-cache/-old-wt-dir/sess-1.tsv"; printf 'state\n' > "$pd/usage-cache/-old-wt-dir/sess-1.state"
+mkdir -p "$pd/usage-cache/project"; printf 'mine\n' > "$pd/usage-cache/project/sess-2.tsv"
+printf 'old\n' > "$pd/usage-cache/-old-wt-dir/sess-2.tsv"
+fn 'TICK_TMP=$(mktemp -d); _usage_records >/dev/null; rm -rf "$TICK_TMP"'
+[ "$(cat "$pd/usage-cache/project/sess-1.tsv" 2>/dev/null)" = "R	old-session-run" ] && ok || bad "sess-1.tsv not merged"
+[ -f "$pd/usage-cache/project/sess-1.state" ] && ok || bad "sess-1.state not merged"
+expect_eq "$(cat "$pd/usage-cache/project/sess-2.tsv")" "mine"
+[ -f "$pd/usage-cache/.merged" ] && ok || bad "no .merged marker"
+rm -f "$pd/usage-cache/project/sess-1.tsv"
+fn 'TICK_TMP=$(mktemp -d); _usage_records >/dev/null; rm -rf "$TICK_TMP"'
+[ -e "$pd/usage-cache/project/sess-1.tsv" ] && bad "merged a second time" || ok
+
+name="usage records: ONE usage.sh --tsv call, from the project root, on the project's cache (an autopilot worktree's transcript directory adds no call)"
+fresh github
+pd="$H/proj-$(cd "$P" && pwd | cksum | cut -d' ' -f1)"
+mkdir -p "$S/fakeh" "$S/cc/projects/$(printf '%s' "$pd/wt/7-add-ping" | sed 's/[^A-Za-z0-9]/-/g')" "$pd/wt/7-add-ping"
+printf '#!/usr/bin/env bash\necho "$PWD|${REGENT_TRANSCRIPTS-unset}|$*" >> "%s/usage-calls"\n' "$S" > "$S/fakeh/usage.sh"
+fn 'export REGENT_TRANSCRIPTS=/the/runners/own; CLAUDE_CONFIG_DIR="'"$S"'/cc"; HERE="'"$S"'/fakeh"; TICK_TMP=$(mktemp -d); _usage_records >/dev/null; rm -rf "$TICK_TMP"'
+expect_eq "$(wc -l < "$S/usage-calls" | tr -d ' ')" 1
+expect_eq "$(cat "$S/usage-calls")" "$(cd "$P" && pwd)|unset|--tsv --cache $pd/usage-cache/project"
 
 name="SDD directory sdd (dir in .claude/regent.conf): spec → approve → apply → verify → deliver, every path under sdd/"
 FRESH_SD=sdd fresh github "autonomy = spec"

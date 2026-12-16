@@ -374,7 +374,7 @@ verb_ci_log() {
   done < "$TRK_TMP/failing"
 }
 
-# merged merge requests of autopilot's branches (docs/autopilot.md#archive-after-merge)
+# merged merge requests of autopilot's branches (docs/autopilot.md#archive)
 verb_mr_merged() {
   api_merged "$PROJ/merge_requests?state=merged&order_by=updated_at&sort=desc" \
     '.[] | select(.source_branch | startswith($p)) | [.source_branch, (.merged_at // .updated_at // "")] | @tsv' || exit 1

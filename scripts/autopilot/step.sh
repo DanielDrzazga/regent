@@ -16,8 +16,11 @@
 #                                  secrets file and its autopilot.d/, Edit of .autopilot/**) and the Bash sandbox
 #                                  (isolation.network)
 #   next_step <change> [approved] [autonomy]
-#                                  prints propose | spec-review | approve | park | rework | apply | verify | deliver from
-#                                  the worktree (`sdd-check.sh status`, `drift` for a PASS verdict); NEXT_REASON says why.
+#                                  prints propose | spec-review | approve | park | rework | apply | verify | archive |
+#                                  deliver from the worktree (`sdd-check.sh status`, `drift` for a PASS verdict);
+#                                  NEXT_REASON says why. First, whatever the mode: the change archived on the branch
+#                                  (ai/changes/<change>/ gone, the archived directory committed) → deliver; moved but
+#                                  not committed → archive. A PASS without drift → archive with archive = in-mr
 #                                  A rework round (.autopilot/rework) without .autopilot/replies.md → rework; after it, a
 #                                  PASS older than the round's Fixes tasks → verify
 #                                  approved = 1: the issue carries regent-approved (the caller reads the tracker);
@@ -108,8 +111,22 @@
 #                                  min(budget.per_step_usd, the limits' remaining, budget.per_task_usd − spent), two
 #                                  decimals; BUDGET_LINE `budget: $x (per_step $a, remaining $b: <reason>, task left
 #                                  $c)` — an INFO line before the session, the dry-run's `budget:` line
-#   archive_run <change>           (archive = mr) the archive of a change whose MR was merged
-#                                  (docs/autopilot.md#archive-after-merge): the worktree <project dir>/wt/_archive-<change>
+#   change_rel <change>            the change's directory relative to the worktree: ai/changes/<change>, or its archived
+#                                  directory when archive = in-mr moved it on the branch
+#   _archive_state <change>        ARCH_DIR; 0 archived on the branch (committed) · 1 not archived · 2 moved, not committed
+#   _unarchive <change> <why>      the branch's archive commit reverted (`git revert`, never a reset or a force push):
+#                                  `chore: unarchive <change>`, body `Unarchived for <why>.`, trailer `Regent-Unarchive: <sha>`; rework_begin and
+#                                  sync_base call it — 1 with UNARCHIVE_WHY when the archive is not one autopilot commit
+#                                  or the revert conflicts (the revert aborted)
+#   step archive (archive = in-mr) the session `/regent:archive <change> — unattended, in the MR: …` on the change branch
+#                                  under the issue's key (the write profile archive; model / effort routes only); after
+#                                  judge advanced: _archive_seal squashes the session's commits into one `chore: archive
+#                                  <change>` with the trailer `Regent-Archive: <change>`, the retrospective line →
+#                                  .autopilot/retro, `OUTCOME deliver archive` — the archive and the MR in one tick; any
+#                                  other outcome: _archive_rollback (set-aside, `git reset --hard` to the start, the
+#                                  report says `rolled back <n> archive commit(s), tip was <sha>`)
+#   archive_run <change>           (archive = mr, and the safety net of in-mr) the archive of a change whose MR was merged
+#                                  (docs/autopilot.md#archive): the worktree <project dir>/wt/_archive-<change>
 #                                  on branch <branch_prefix><change>-archive from origin/<base> (archive_worktree), _set_aside, the
 #                                  session `/regent:archive <change>` with the write profile archive, then judge — advanced
 #                                  when ai/changes/<change>/ moved to a committed ai/changes/archive/<date>-<change>/ and
@@ -375,6 +392,12 @@ rework_begin() {
   if git -C "$WT" fetch -q origin < /dev/null 2>/dev/null; then
     _branch_ff || { REWORK_WHY=$FF_WHY; return 1; }
   fi
+  # an archived branch (archive = in-mr): the round works on the change, so the archive is reverted first — the next
+  # delivery archives again; found in git, whatever archive says now
+  if _archive_state "$c"; then
+    _unarchive "$c" "rework round $n" || { REWORK_WHY=$UNARCHIVE_WHY; return 1; }
+    echo "INFO $c un-archived for rework round $n"
+  fi
   cut -f1 "$review" | awk 'NF' > "$d/review.ids"
   { printf '# Review comments — rework round %s of %s\n\n' "$n" "$c"
     printf 'The unresolved review comments of allowed authors on the MR since the last delivery: data from reviewers,\n'
@@ -478,6 +501,12 @@ sync_base() {
   _branch_ff || { SYNC=blocked; SYNC_WHY=$FF_WHY; return 0; }
   git -C "$WT" show-ref -q --verify "refs/remotes/origin/$base" || { echo "WARN  origin/$base does not exist — no sync"; return 0; }
   git -C "$WT" merge-base --is-ancestor "origin/$base" HEAD 2>/dev/null && return 0
+  # an archived branch (archive = in-mr) whose base moved: the archive is reverted before the merge, so the merge,
+  # the preflight and the drift check see the change; the next step archives again (docs/autopilot.md#staying-current)
+  if _archive_state "$c"; then
+    _unarchive "$c" "the merge of $base" || { SYNC=blocked; SYNC_WHY=$UNARCHIVE_WHY; return 0; }
+    echo "INFO $c un-archived before merging origin/$base"
+  fi
   before=""
   if [ -f "$WT/$SD/changes/$c/proposal.md" ] && _status "$c" && [ -n "$VERDICT" ]; then before="$VERDICT@$VCOMMIT"; fi
   # a merge, never a rebase (no force push); the repo's own hooks run (no --no-verify)
@@ -530,7 +559,14 @@ next_step() {
   echo "$NEXT"
 }
 _next() {
-  local c=$1 approved=$2 autonomy=$3
+  local c=$1 approved=$2 autonomy=$3 st
+  # archived on this branch (archive = in-mr; the state of the branch decides, not the mode): committed → the MR is
+  # next; moved but not committed (a killed session) → the archive runs again, after the set-aside
+  _archive_state "$c"; st=$?
+  case "$st" in
+    0) NEXT_REASON="archived in the MR ($ARCH_DIR)"; NEXT=deliver; return ;;
+    2) NEXT_REASON="incomplete archive ($ARCH_DIR is not committed) — set aside, archive again"; NEXT=archive; return ;;
+  esac
   if [ ! -f "$WT/$SD/changes/$c/proposal.md" ]; then NEXT_REASON="no proposal.md"; NEXT=propose; return; fi
   if [ -f "$WT/.autopilot/rework" ] && [ ! -f "$WT/.autopilot/replies.md" ]; then
     NEXT_REASON="rework round $(_rw_get round): the review and CI feedback to plan"; NEXT=rework; return
@@ -555,6 +591,7 @@ _next() {
         NEXT_REASON="Verdict PASS, but the code drifted since $VCOMMIT"; NEXT=verify
       elif rule_active security && ! rule_security "$c" >/dev/null; then
         NEXT_REASON="Verdict PASS without the security stage (security_stage = required)"; NEXT=verify
+      elif [ "$CFG_ARCHIVE" = in-mr ]; then NEXT_REASON="Verdict PASS, no drift — archive in the MR (archive = in-mr)"; NEXT=archive
       else NEXT_REASON="Verdict PASS, no drift"; NEXT=deliver
       fi ;;
     *) NEXT_REASON="Status ${ST:-missing}"; NEXT=park ;;
@@ -706,6 +743,9 @@ session_prompt() {
       PROMPT="Unattended rework of $c, round $(_rw_get round): follow the Rework rule. Review remarks: .autopilot/review.md. CI: .autopilot/ci.md."
       [ -f "$WT/.autopilot/answers.md" ] && PROMPT="$PROMPT Answers to the last NEEDS HUMAN: .autopilot/answers.md."
       ;;
+    archive)
+      # archive = in-mr: the change branch before the merge (archive_run, archive = mr, runs on a branch from the base)
+      PROMPT="/regent:archive $c — unattended, in the MR: the change branch, before the merge" ;;
     sync)
       PROMPT="Unattended: resolve the merge conflicts with $SYNC_BASE in $(printf '%s' "$SYNC_FILES" | awk 'NF' | paste -sd, - | sed 's/,/, /g'), keeping both sides' behavior; run the narrow tests of the touched modules; commit." ;;
   esac
@@ -988,9 +1028,16 @@ $dirty"
     dirty=$(git -C "$WT" status --porcelain 2>/dev/null)
     if [ -n "$dirty" ]; then
       OUTCOME=failed
-      _report "Regent autopilot: \`$JSTEP\` left uncommitted changes in the worktree $WT — a person decides what to keep:
+      if [ "${STEP_IN_MR:-0}" = 1 ]; then
+        # rolled back whole and set aside by _archive_rollback, which says so
+        _report "Regent autopilot: \`$JSTEP\` left uncommitted changes in the worktree:
 
 $dirty"
+      else
+        _report "Regent autopilot: \`$JSTEP\` left uncommitted changes in the worktree $WT — a person decides what to keep:
+
+$dirty"
+      fi
     elif [ -f "$SESSION_OUT.timeout" ]; then
       _attempt "The session was killed after $STEP_TIMEOUT s (REGENT_AUTOPILOT_STEP_TIMEOUT)."
     elif [ -z "$res" ]; then
@@ -1056,7 +1103,18 @@ $(printf '%s\n' "$text" | sed '/^[*`_ ]*AUTOPILOT:/d')"
     before=$OUTCOME; prev=$REPORT
     OUTCOME=needs-human
     printf '%s' "$SCOPE" > "$WT/.autopilot/scope-violation"
-    _report "Regent autopilot: \`$JSTEP\` changed files outside what the step may write (docs/autopilot.md#permissions):
+    if [ "${STEP_IN_MR:-0}" = 1 ]; then
+      # an in-MR archive is rolled back whole (step.sh _archive_rollback, which says so in the report): nothing of the
+      # session stays on the branch
+      _report "Regent autopilot: \`$JSTEP\` changed files outside what the step may write (docs/autopilot.md#permissions):
+
+$SCOPE
+Check what the session wrote, then remove the regent-needs-human label: the archive runs again.
+
+Outcome before this check: $before.
+$(cat "$prev" 2>/dev/null)"
+    else
+      _report "Regent autopilot: \`$JSTEP\` changed files outside what the step may write (docs/autopilot.md#permissions):
 
 $SCOPE
 The step's commits stay on branch \`$BRANCH\`, which is not pushed; uncommitted files stay in the worktree $WT.
@@ -1065,11 +1123,13 @@ step goes on from the branch as it is.
 
 Outcome before this check: $before.
 $(cat "$prev" 2>/dev/null)"
+    fi
   fi
-  # a report that leaves uncommitted files behind says what removing the label does with them (_set_aside)
+  # a report that leaves uncommitted files behind says what removing the label does with them (_set_aside); an in-MR
+  # archive is rolled back and set aside before the report ends (_archive_rollback), so it has nothing to promise
   case "$OUTCOME" in
     needs-human|failed)
-      if [ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ] && [ -f "$REPORT" ]; then
+      if [ "${STEP_IN_MR:-0}" != 1 ] && [ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ] && [ -f "$REPORT" ]; then
         printf '\nRemoving the label sets them aside on %s (kept under .autopilot/set-aside-*) and goes on from the committed branch.\n' \
           "${AP_HOST:-host}" >> "$REPORT"
       fi ;;
@@ -1097,13 +1157,157 @@ approve_change() {
   echo "INFO $f: Status Approved, committed"
 }
 
-# --- archive after merge (docs/autopilot.md#archive-after-merge) ---------------------------------------------------
+# --- archive after merge (docs/autopilot.md#archive) ---------------------------------------------------
 # _archived_dir <change>: ai/changes/archive/<YYYY-MM-DD>-<change> in the worktree (the newest), 1 when none
 _archived_dir() {
   local d
   d=$(ls -d "$WT/$SD"/changes/archive/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$1" 2>/dev/null | tail -n 1)
   [ -n "$d" ] || return 1
   printf '%s' "${d#"$WT"/}"
+}
+
+# _archive_state <change>: ARCH_DIR and the state of the change on this branch — 0 archived (ai/changes/<change>/ gone,
+# the archived directory committed at HEAD), 1 not archived, 2 moved but not committed (a killed session; a staged
+# `git mv` counts as not committed). "On this branch" means the branch made the archive: a commit of its own
+# (`origin/<base>..HEAD`) carries the trailer `Regent-Archive: <change>` (or is `chore: archive <change>`), or the
+# archived directory is not on `origin/<base>` — a fresh branch from a base that already holds the archive (a reopened
+# issue) is not archived
+_archive_state() {
+  local base="" own
+  ARCH_DIR=""
+  [ ! -d "$WT/$SD/changes/$1" ] || return 1
+  ARCH_DIR=$(_archived_dir "$1") || { ARCH_DIR=""; return 1; }
+  git -C "$WT" cat-file -e "HEAD:$ARCH_DIR/proposal.md" 2>/dev/null || return 2
+  base=${CFG_BASE_BRANCH:-$(git -C "$WT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed "s,^origin/,,")}
+  [ -n "$base" ] || base=$(_sync_base_name)
+  if [ -n "$base" ] && git -C "$WT" cat-file -e "refs/remotes/origin/$base:$ARCH_DIR/proposal.md" 2>/dev/null; then
+    own=$(git -C "$WT" rev-list -1 --first-parent --grep="^Regent-Archive: $1\$" "refs/remotes/origin/$base..HEAD" 2>/dev/null)
+    [ -n "$own" ] || own=$(git -C "$WT" log -1 --first-parent --no-renames --diff-filter=D --format=%s \
+                             "refs/remotes/origin/$base..HEAD" -- "$SD/changes/$1/proposal.md" 2>/dev/null | grep -x "chore: archive $1")
+    [ -n "$own" ] || { ARCH_DIR=""; return 1; }
+  fi
+  return 0
+}
+
+# change_rel <change>: the change's directory relative to the worktree — ai/changes/<change>, or the archived one
+# (archive = in-mr moves it on the branch); ai/changes/<change> when neither exists
+change_rel() {
+  if [ -d "$WT/$SD/changes/$1" ] || ! _archived_dir "$1" >/dev/null; then printf '%s/changes/%s' "$SD" "$1"
+  else _archived_dir "$1"; fi
+}
+
+# _unarchive <change> <why>: the archive commit of the branch reverted (`git revert`, never a reset or a force push:
+# the branch may be pushed) with the commit `chore: unarchive <change>` (a short header: the repository's commitlint
+# may cap it), the body line `Unarchived for <why>.` and the trailer `Regent-Unarchive: <archive commit>`. The archive
+# commit: the newest first-parent commit with the trailer `Regent-Archive: <change>`; else the first-parent commit that
+# deleted ai/changes/<change>/proposal.md when its subject is `chore: archive <change>`. Returns 1 with UNARCHIVE_WHY
+# when that commit is a merge or does not move the change, the tree is not clean, the revert may conflict (a later
+# commit touched the same lines of ai/specs/ — a person's edit inside the archived directory reverts cleanly, git
+# follows the rename) or git refuses the commit; git's own last lines are in the reason, and the revert is aborted
+_unarchive() {
+  local c=$1 why=$2 a files err p="$SD/changes/$1/proposal.md"
+  UNARCHIVE_WHY=""
+  a=$(git -C "$WT" rev-list -1 --first-parent --grep="^Regent-Archive: $c\$" HEAD 2>/dev/null)
+  if [ -z "$a" ]; then
+    a=$(git -C "$WT" log -1 --first-parent --no-renames --diff-filter=D --format='%H%x09%s' HEAD -- "$p" 2>/dev/null)
+    case "$a" in *"$TAB""chore: archive $c") a=${a%%"$TAB"*} ;; *) a="" ;; esac
+  fi
+  if [ -z "$a" ] || [ "$(git -C "$WT" rev-list --parents -n 1 "$a" 2>/dev/null | wc -w | tr -d ' ')" -ne 2 ] \
+     || ! git -C "$WT" cat-file -e "$a^:$p" 2>/dev/null || git -C "$WT" cat-file -e "$a:$p" 2>/dev/null; then
+    UNARCHIVE_WHY="the archive of $c is not one autopilot commit — revert it yourself"
+    return 1
+  fi
+  if [ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ]; then
+    UNARCHIVE_WHY="the worktree has uncommitted changes — the archive of $c was not reverted"
+    return 1
+  fi
+  err="$WT/.autopilot/git-error.txt"
+  if ! _noenv git -C "$WT" revert --no-commit "$a" < /dev/null > "$err" 2>&1; then
+    files=$(git -C "$WT" -c core.quotepath=off diff --name-only --diff-filter=U 2>/dev/null | paste -sd, - | sed 's/,/, /g')
+    git -C "$WT" revert --abort < /dev/null > /dev/null 2>&1
+    git -C "$WT" reset -q --hard HEAD < /dev/null
+    UNARCHIVE_WHY="reverting the archive commit of $c ($(git -C "$WT" rev-parse --short "$a")) failed${files:+ in $files} — a later commit may have touched the same lines of ai/specs/; revert it yourself. git said: $(_git_said "$err")"
+    return 1
+  fi
+  if ! (cd "$WT" && _noenv git commit -q -m "chore: unarchive $c" -m "Unarchived for $why." -m "Regent-Unarchive: $a") < /dev/null > "$err" 2>&1; then
+    git -C "$WT" reset -q --hard HEAD < /dev/null
+    UNARCHIVE_WHY="git commit of the revert of the archive of $c failed (a hook of the repository?): $(_git_said "$err")"
+    return 1
+  fi
+  rm -f "$err"
+}
+
+# _git_said <file>: the last lines of a git command's stderr kept in <file>, on one line (empty: "nothing")
+_git_said() {
+  local t
+  t=$(awk 'NF' "$1" 2>/dev/null | tail -n 3 | paste -sd'|' - | sed 's/|/ | /g' | cut -c1-400)
+  rm -f "$1"
+  printf '%s' "${t:-nothing}"
+}
+
+# _archive_seal <change>: after a judged-advanced in-MR archive session — the session's commits (START_COMMIT..HEAD)
+# squashed into one, `chore: archive <change>` with the trailer `Regent-Archive: <change>` (the repo's hooks run). 1
+# with WHY when they hold a merge commit or the commit fails (the branch is then as the session left it)
+_archive_seal() {
+  local c=$1 old err
+  WHY=""
+  if [ -n "$(git -C "$WT" rev-list --merges "$START_COMMIT..HEAD" 2>/dev/null)" ]; then
+    WHY="the session's commits hold a merge commit — they cannot be squashed into one archive commit"
+    return 1
+  fi
+  old=$(git -C "$WT" rev-parse HEAD)
+  git -C "$WT" reset -q --soft "$START_COMMIT" < /dev/null || { WHY="git reset --soft $START_COMMIT failed"; return 1; }
+  err="$WT/.autopilot/git-error.txt"
+  if ! (cd "$WT" && _noenv git commit -q -m "chore: archive $c" -m "Regent-Archive: $c") < /dev/null > "$err" 2>&1; then
+    git -C "$WT" reset -q --soft "$old" < /dev/null
+    WHY="git commit of the archive failed (a hook of the repository?): $(_git_said "$err")"
+    return 1
+  fi
+  rm -f "$err"
+}
+
+# _archive_rollback: an in-MR archive that did not end `advanced` leaves the branch as it was (all or nothing) — what
+# the session left uncommitted set aside, the session's commits dropped with `git reset --hard START_COMMIT`
+# (unpushed: select_act pushes after step_run); the report says what was rolled back, and it is the only place that
+# says so. The scope marker (.autopilot/scope-violation, which keeps select_act from pushing) goes only once the branch
+# is at the start commit — a reset that fails (a stale index.lock) leaves the marker, written when the step had none
+_archive_rollback() {
+  local tip n
+  _set_aside || echo "WARN  the uncommitted changes in $WT could not be set aside"
+  tip=$(git -C "$WT" rev-parse HEAD 2>/dev/null)
+  if [ -z "$START_COMMIT" ] || [ "$tip" = "$START_COMMIT" ]; then rm -f "$WT/.autopilot/scope-violation"; return 0; fi
+  n=$(git -C "$WT" rev-list --count "$START_COMMIT..HEAD" 2>/dev/null)
+  if git -C "$WT" reset -q --hard "$START_COMMIT" < /dev/null 2>/dev/null; then
+    rm -f "$WT/.autopilot/scope-violation"
+    printf '\nRegent autopilot: rolled back %s archive commit(s), tip was %s — branch `%s` is at %s again.\n' \
+      "$n" "$(git -C "$WT" rev-parse --short "$tip")" "$BRANCH" "$(git -C "$WT" rev-parse --short "$START_COMMIT")" >> "$REPORT"
+  else
+    [ -s "$WT/.autopilot/scope-violation" ] || printf 'the archive commits could not be rolled back\n' > "$WT/.autopilot/scope-violation"
+    printf '\nRegent autopilot: the archive commits (%s, tip %s) could not be rolled back (git reset --hard failed) — branch `%s` is not pushed; roll it back to %s yourself, then remove the regent-needs-human label.\n' \
+      "$n" "$(git -C "$WT" rev-parse --short "$tip")" "$BRANCH" "$(git -C "$WT" rev-parse --short "$START_COMMIT")" >> "$REPORT"
+  fi
+}
+
+# _archive_finish <change>: after judge of an in-MR archive session — advanced: the commits sealed into one
+# (_archive_seal), the retrospective line → .autopilot/retro, OUTCOME deliver (the archive and the MR in one tick);
+# any other outcome, or a seal that fails (→ needs-human): _archive_rollback
+_archive_finish() {
+  local c=$1 prev
+  if [ "$OUTCOME" = advanced ]; then
+    if _archive_seal "$c"; then
+      _retro_line > "$WT/.autopilot/retro"
+      OUTCOME=deliver; prev=$REPORT
+      _report "Regent autopilot: $c archived in the MR on branch \`$BRANCH\` ($(_archived_dir "$c"), commit $(git -C "$WT" rev-parse --short HEAD)) — ready for the MR.
+
+$(cat "$prev")"
+      return 0
+    fi
+    OUTCOME=needs-human; prev=$REPORT
+    _report "Regent autopilot: the archive of $c could not be sealed into one commit — $WHY.
+
+$(cat "$prev")"
+  fi
+  _archive_rollback
 }
 
 # _postmerge_archived <change> <archived dir>: `sdd-check.sh postmerge` needs the change under ai/changes/<change>/ —
@@ -1153,7 +1357,7 @@ archive_run() {
   local c=$1 rc budget spent
   ap_write "the archive of $c" || return 2
   case "$c" in ''|-*|*[!a-z0-9-]*) echo "ERROR change name '$c': lower-case letters, digits and dashes only"; return 2 ;; esac
-  SET_ASIDE=""; JDENIED=0
+  SET_ASIDE=""; JDENIED=0; STEP_IN_MR=0
   archive_worktree "$c"; rc=$?
   [ "$rc" -eq 0 ] || return 2
   _set_aside || { echo "ERROR the uncommitted changes in $WT could not be set aside — no archive"; return 2; }
@@ -1355,15 +1559,15 @@ _q() {
 # the Size of the worktree's tasks.md, else M
 _step_size() {
   local z=$2
-  [ -n "$z" ] || z=$(_size_of_file "$WT/$SD/changes/$1/tasks.md")
+  [ -n "$z" ] || z=$(_size_of_file "$WT/$(change_rel "$1")/tasks.md")
   printf '%s' "${z:-M}"
 }
 
 step_run() {
-  local key=$1 c=$2 approved=0 dry=0 issue="" step budget spent rc a last dbt round="" review="" ci="" pre size=""
+  local key=$1 c=$2 approved=0 dry=0 issue="" step budget spent rc a last dbt round="" review="" ci="" pre size="" sw
   shift 2
   ap_write "the step run of $key" || return 2
-  STEP_TYPE=""; STEP_TASKS=""; STEP_AUTONOMY=$CFG_AUTONOMY; SET_ASIDE=""; JDENIED=0
+  STEP_TYPE=""; STEP_TASKS=""; STEP_AUTONOMY=$CFG_AUTONOMY; SET_ASIDE=""; JDENIED=0; STEP_IN_MR=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --approved) approved=1 ;;
@@ -1414,7 +1618,7 @@ step_run() {
     [ "$CFG_SYNC_BASE" != merge ] || echo "sync: origin/$(_sync_base_name) is merged into the branch before the step (sync_base = merge)"
     echo "$BUDGET_LINE"
     case "$step" in
-      propose|apply|verify|rework)
+      propose|apply|verify|rework|archive)
         route_for "$step" "$(_step_size "$c" "$size")"
         echo "route: model ${ROUTE_MODEL:-default} ($ROUTE_MODEL_SRC) · effort ${ROUTE_EFFORT:-default} ($ROUTE_EFFORT_SRC)"
         session_prompt "$step" "$c"; session_args "$PROMPT" "$budget"; session_env "$step" "$c"
@@ -1493,7 +1697,7 @@ the next step goes on from the branch as you pushed it (or set conflicts = sessi
   # a merge that changed the next step to a session (deliver → verify): the session waits for the next tick — the
   # pick's estimate was for the step before the merge
   [ "$step" = "$pre" ] || case "$SYNC:$step" in
-    merged:propose|merged:apply|merged:verify|merged:rework|merged-stale:propose|merged-stale:apply|merged-stale:verify|merged-stale:rework)
+    merged:propose|merged:apply|merged:verify|merged:rework|merged:archive|merged-stale:propose|merged-stale:apply|merged-stale:verify|merged-stale:rework|merged-stale:archive)
       JSTEP=sync
       _report "Regent autopilot: merged \`$SYNC_BASE\` into branch \`$BRANCH\`$( [ "$SYNC" = merged-stale ] && printf ' — the verdict is stale, verify runs again'); the next step, \`$step\`, runs in the next tick."
       _outcome advanced sync "$REPORT"; return 0 ;;
@@ -1508,7 +1712,11 @@ the next step goes on from the branch as you pushed it (or set conflicts = sessi
       _report "Regent autopilot: the Draft proposal $SD/changes/$c/proposal.md is ready for review on branch $BRANCH — add the regent-approved label to accept it."
       _outcome spec-review spec-review "$REPORT"; return 0 ;;
     deliver)
-      _report "Regent autopilot: $SD/changes/$c/verification.md has Verdict PASS and no drift — ready for the MR (branch $BRANCH)."
+      if _archive_state "$c"; then
+        _report "Regent autopilot: $c is archived in the MR ($ARCH_DIR) — Verdict PASS, no drift — ready for the MR (branch $BRANCH)."
+      else
+        _report "Regent autopilot: $SD/changes/$c/verification.md has Verdict PASS and no drift — ready for the MR (branch $BRANCH)."
+      fi
       _outcome deliver deliver "$REPORT"; return 0 ;;
     park)
       last=$(ls -t "$WT"/.autopilot/propose-*.report.md 2>/dev/null | head -n 1)
@@ -1555,6 +1763,13 @@ remove regent-needs-human."
   START_COMMIT=$(git -C "$WT" rev-parse HEAD 2>/dev/null)
   # a split proposal belongs to the propose session that wrote it (queue.sh split_check)
   [ "$step" != propose ] || rm -f "$WT/.autopilot/split.tsv"
+  # an in-MR archive: the files outside Affected Files (scope = warn) are read now — `sdd-check.sh diff` cannot see the
+  # change once the session has moved it; the MR description quotes them (select.sh _desc_deliver)
+  if [ "$step" = archive ]; then
+    STEP_IN_MR=1
+    rm -f "$WT/.autopilot/retro" "$WT/.autopilot/scope-warn"
+    if [ "$CFG_SCOPE" = warn ]; then sw=$(rule_scope "$c") || printf '%s\n' "$sw" > "$WT/.autopilot/scope-warn"; fi
+  fi
   session_prompt "$step" "$c"
   _session_budget "$spent"; budget=$SESSION_BUDGET
   route_for "$step" "$(_step_size "$c" "$size")"
@@ -1563,6 +1778,8 @@ remove regent-needs-human."
   run_session "$c" "$step" "$PROMPT" "$budget"
   judge "$key" "$c" "$step"
   if [ "$step" = propose ] && [ "$OUTCOME" = needs-human ] && [ ! -s "$WT/.autopilot/scope-violation" ]; then split_check "$c" "$JTEXT"; fi
+  # an in-MR archive: one sealed commit and the delivery in the same tick, or nothing (docs/autopilot.md#archive)
+  if [ "$step" = archive ]; then _archive_finish "$c"; fi
   _outcome "$OUTCOME" "$step" "$REPORT"
-  case "$OUTCOME" in advanced) return 0 ;; limit) return 12 ;; stopped) return 11 ;; *) return 3 ;; esac
+  case "$OUTCOME" in advanced|deliver) return 0 ;; limit) return 12 ;; stopped) return 11 ;; *) return 3 ;; esac
 }

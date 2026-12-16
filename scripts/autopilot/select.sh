@@ -49,9 +49,13 @@
 #                                Idle chores (idle.chores, queue.sh chore_pick): when the queue holds no runnable issue
 #                                and nothing was held back by the budget — `PICK chore-stale stale …` /
 #                                `PICK chore-deps-<date> dependency-update …`
-#                                Archive (archive = mr, docs/autopilot.md#archive-after-merge): after the work in flight
-#                                and before the first new issue, an archive candidate (_archive_pick) — `PICK <change>
-#                                archive …`, the change name as the key
+#                                Archive (docs/autopilot.md#archive): archive = in-mr — an issue whose verdict is PASS and
+#                                has no drift is picked as `archive` (the session of the issue's own worktree: step.sh
+#                                step_run), est = the archive estimate of its size, and a new issue's whole cycle
+#                                adds it; archive = mr and in-mr (GitHub, GitLab) — after the work in flight and
+#                                before the first new issue, an archive candidate for a merged change whose archive is
+#                                missing (_archive_pick; PICK_SAFETY=1) — `PICK <change> archive …`, the change name
+#                                as the key
 #                                Sets PICK_CLASS (0 in flight: an issue, its rework or sync, an archive · 1 new: a new
 #                                issue or its triage, an archive of the queue · 2 idle: a chore, a leftover triage),
 #                                PICK_PRIO (the priority rank; 0 an archive, 99 a chore), PICK_CREATED
@@ -206,38 +210,54 @@ _size_of_file() {
   awk 'match($0, /Size:[ *]*[SML]([^A-Za-z]|$)/) { s = substr($0, RSTART, RLENGTH); sub(/^Size:[ *]*/, "", s); print substr(s, 1, 1); exit }' "$1"
 }
 
-# _change_size <change>: from its tasks.md — active, archived, or in this host's worktree
+# _change_size <change>: from its tasks.md — active, archived, in this host's worktree (archived there too: archive =
+# in-mr moves it on the branch), or on the change's local branch (the worktree is gone after the delivery)
 _change_size() {
-  local f s
-  for f in "$SD/changes/$1/tasks.md" "$SD"/changes/archive/*-"$1"/tasks.md "$(project_dir)/wt/$1/$SD/changes/$1/tasks.md"; do
+  local f s ref d tmp
+  for f in "$SD/changes/$1/tasks.md" "$SD"/changes/archive/*-"$1"/tasks.md "$(project_dir)/wt/$1/$SD/changes/$1/tasks.md" \
+           "$(project_dir)"/wt/"$1"/"$SD"/changes/archive/*-"$1"/tasks.md; do
     s=$(_size_of_file "$f")
     [ -n "$s" ] && { echo "$s"; return 0; }
   done
+  ref="refs/heads/$CFG_BRANCH_PREFIX$1"
+  git show-ref -q --verify "$ref" 2>/dev/null || return 0
+  tmp="${TICK_TMP:-${TMPDIR:-/tmp}}/change-size.$$"
+  for d in "$SD/changes/$1" $(git ls-tree --name-only "$ref" "$SD/changes/archive/" 2>/dev/null \
+                                | awk -v s="-$1" 'length($0) > length(s) && substr($0, length($0) - length(s) + 1) == s'); do
+    git show "$ref:$d/tasks.md" > "$tmp" 2>/dev/null || continue
+    s=$(_size_of_file "$tmp"); rm -f "$tmp"
+    [ -n "$s" ] && { echo "$s"; return 0; }
+  done
+  rm -f "$tmp"
   return 0
 }
 
 _typical_tasks() { case "$1" in S) echo 3 ;; L) echo 10 ;; *) echo 6 ;; esac; }
 
 # --- estimates -----------------------------------------------------------------------------------------------
-# _usage_records: `usage.sh --tsv` of the project's transcripts and of every autopilot worktree's (Claude Code files
-# a worktree's sessions under the worktree's own path — Spike S8); each directory with a cache of its own
+# _usage_records: `usage.sh --tsv` run in the project root — it reads the project's own transcripts, those of its live
+# git worktrees and those of every autopilot worktree (Claude Code files a worktree's sessions under the worktree's own
+# path — Spike S8), one session cache for all of it. The per-directory caches an earlier version kept next to it
+# (<usage-cache>/<directory>/) are copied into it once (the marker <usage-cache>/.merged): their parsed sessions stay
 _usage_records() {
-  local pd projects enc d w x uc
+  local pd uc d f
   if [ -n "${REGENT_AUTOPILOT_USAGE_TSV:-}" ]; then cat "$REGENT_AUTOPILOT_USAGE_TSV" 2>/dev/null; return 0; fi
   pd=$(project_dir)
   # select --print: the parsed sessions go to a cache of its own temp directory
   uc="$pd/usage-cache"; _print_pure && uc="$TICK_TMP/usage-cache"
-  bash "$HERE/usage.sh" --tsv --cache "$uc/project" < /dev/null 2>/dev/null
-  projects=${CLAUDE_CONFIG_DIR:-${HOME:-/tmp}/.claude}/projects
-  enc=$(printf '%s' "$pd/wt/" | sed 's/[^A-Za-z0-9]/-/g')
-  for d in "$projects/$enc"*; do
-    [ -d "$d" ] || continue
-    w=.
-    for x in "$pd"/wt/*; do
-      [ "$(printf '%s' "$x" | sed 's/[^A-Za-z0-9]/-/g')" = "$(basename "$d")" ] && w=$x
+  if [ ! -e "$uc/.merged" ]; then
+    mkdir -p "$uc/project" 2>/dev/null
+    for d in "$uc"/*/; do
+      [ -d "$d" ] && [ "${d%/}" != "$uc/project" ] || continue
+      for f in "$d"*.tsv "$d"*.state; do
+        [ -f "$f" ] && [ ! -e "$uc/project/${f##*/}" ] && cp "$f" "$uc/project/"
+      done
     done
-    (cd "$w" && REGENT_TRANSCRIPTS="$d" bash "$HERE/usage.sh" --tsv --cache "$uc/$(basename "$d")") < /dev/null 2>/dev/null
-  done
+    : > "$uc/.merged"
+  fi
+  # REGENT_TRANSCRIPTS unset (a subshell: `env -u` is not everywhere): a variable of the runner's own environment must
+  # not hide the autopilot worktrees' transcript directories from the estimates
+  ( unset REGENT_TRANSCRIPTS; bash "$HERE/usage.sh" --tsv --cache "$uc/project" < /dev/null 2>/dev/null )
 }
 
 # _est_load: $TICK_TMP/estimates — `command <TAB> size <TAB> median <TAB> samples`, once per tick
@@ -280,6 +300,14 @@ select_estimate() {
 
 _mul() { LC_ALL=C awk -v a="$1" -v b="$2" 'BEGIN { printf "%.2f", a * b }'; }
 _add() { LC_ALL=C awk -v a="$1" -v b="$2" -v c="${3:-0}" 'BEGIN { printf "%.2f", a + b + c }'; }
+# _cycle_estimate <size>: a new issue's whole cycle — propose, the typical task count of apply, verify, and with
+# archive = in-mr the archive session
+_cycle_estimate() {
+  local z=$1 w
+  w=$(_add "$(select_estimate propose "$z")" "$(_mul "$(select_estimate apply "$z")" "$(_typical_tasks "$z")")" "$(select_estimate verify "$z")")
+  [ "$CFG_ARCHIVE" != in-mr ] || w=$(_add "$w" "$(select_estimate archive "$z")")
+  printf '%s' "$w"
+}
 # _fits <est> <remaining>: est × the fit factor (limits.sh LIMITS_FIT: 1.3, 1.0 in the expiring window) ≤ remaining
 _fits() { LC_ALL=C awk -v e="$1" -v r="$2" -v f="${LIMITS_FIT:-1.3}" 'BEGIN { exit !(e * f <= r + 0.000001) }'; }
 # _expire_pick <est>: PICK_EXPIRE — LIMITS_EXPIRE (fit | step: the expiring window, limits.sh) for a pick that costs
@@ -571,7 +599,7 @@ _rework_start() {
 # task's commit from its trace, else HEAD) or the decline's reason; each id once (.autopilot/replied). Autopilot never
 # resolves a thread: the reviewer does
 _rework_replies() {
-  local line id rest t task sha n f="$TICK_TMP/reply.md" tasks="$WT/$SD/changes/$PICK_CHANGE/tasks.md"
+  local line id rest t task sha n f="$TICK_TMP/reply.md" tasks="$WT/$(change_rel "$PICK_CHANGE")/tasks.md"
   n=$(_rw_get round)
   while IFS= read -r line; do
     [ -n "$line" ] || continue
@@ -599,7 +627,7 @@ select_next() {
   local cls prio created key labels title change native step est whole size per open mrs="" week rc approved ty auto arch=""
   PICK_KEY=""; PICK_CHANGE=""; PICK_STEP=""; PICK_TASKS=""; PICK_NEW=0; PICK_TITLE=""; PICK_LABELS=""; SELECT_BUDGET=0
   PICK_EST=""; PICK_SIZE=""; PICK_TYPE=""; PICK_AUTONOMY=""
-  PICK_CLASS=""; PICK_PRIO=""; PICK_CREATED=""; PICK_EXPIRE=""
+  PICK_CLASS=""; PICK_PRIO=""; PICK_CREATED=""; PICK_EXPIRE=""; PICK_SAFETY=0
   select_queue; rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
   set -- $(_ledger_sums)
@@ -636,11 +664,11 @@ select_next() {
         # back from a person (needs-human removed, or approved): the comments since the question are the answers
         if ! shadow_on && ! _has "$labels" "$L_WORKING"; then _answers "$key" || { echo "ERROR tracker comments failed for $key"; return 2; }; fi
         next_step "$change" "$approved" "$auto" >/dev/null; step=$NEXT
-        size=$(_size_of_file "$WT/$SD/changes/$change/tasks.md")
+        size=$(_size_of_file "$WT/$(change_rel "$change")/tasks.md")
         [ -n "$size" ] || size=$(_size_label "$labels"); [ -n "$size" ] || size=M
       fi
       case "$step" in
-        propose|verify) est=$(select_estimate "$step" "$size") ;;
+        propose|verify|archive) est=$(select_estimate "$step" "$size") ;;
         apply) per=$(select_estimate apply "$size")
                if [ -n "$SHADOW_TASK" ]; then open=1
                else _status "$change"; open=$(( ${TOTAL:-0} - ${DONE:-0} )); [ "$open" -ge 1 ] || open=1; fi
@@ -664,7 +692,7 @@ select_next() {
       step=propose
       size=$(_size_label "$labels"); [ -n "$size" ] || size=M
       est=$(select_estimate propose "$size")
-      whole=$(_add "$est" "$(_mul "$(select_estimate apply "$size")" "$(_typical_tasks "$size")")" "$(select_estimate verify "$size")")
+      whole=$(_cycle_estimate "$size")
       if [ -z "$mrs" ]; then
         mrs=$(trk mr-open "$key") || { echo "ERROR tracker mr-open failed"; return 2; }
         # shadow mode: the MRs the shadow run would have opened count too
@@ -803,7 +831,7 @@ _triage_pick() {
   _triage_act "$2" "$4"
 }
 
-# --- archive after merge (docs/autopilot.md#archive-after-merge) -------------------------------------------------
+# --- archive after merge (docs/autopilot.md#archive) -------------------------------------------------
 ARCHIVE_EVERY=3600
 _archive_dir() { if shadow_on; then echo "$SHADOW_DIR"; else project_dir; fi; }
 
@@ -852,7 +880,10 @@ _archive_size() {
 
 _archive_pick() {
   local d c list w est size
-  [ "$CFG_ARCHIVE" = mr ] && tracker_mrs && [ -z "${SELECT_LIST+x}" ] || return 1
+  # the safety net of archive = mr and in-mr: a merged change whose archive is missing (an in-mr branch is never on the
+  # list — its change is not under ai/changes/ on the base, _archive_refresh); merged MRs need GitHub or GitLab
+  case "$CFG_ARCHIVE" in mr|in-mr) ;; *) return 1 ;; esac
+  tracker_mrs && [ -z "${SELECT_LIST+x}" ] || return 1
   _archive_refresh
   d=$(_archive_dir)
   list=$( { for w in "$(project_dir)"/wt/_archive-*; do [ -e "$w/.git" ] && basename "$w" | sed 's/^_archive-//'; done
@@ -867,7 +898,7 @@ _archive_pick() {
       echo "SKIP $c archive est=$est × ${LIMITS_FIT:-1.3} > remaining=$LIMITS_REMAINING"; SELECT_BUDGET=1; continue
     fi
     PICK_KEY=$c; PICK_CHANGE=$c; PICK_STEP=archive; PICK_TITLE="docs: archive $c"; PICK_LABELS=""; PICK_APPROVED=0
-    PICK_EST=$est; PICK_SIZE=$size; PICK_TYPE=-; PICK_AUTONOMY=$CFG_AUTONOMY; PICK_TASKS=""; PICK_NEW=0
+    PICK_EST=$est; PICK_SIZE=$size; PICK_TYPE=-; PICK_AUTONOMY=$CFG_AUTONOMY; PICK_TASKS=""; PICK_NEW=0; PICK_SAFETY=1
     # in flight (its worktree) like an issue in flight; a queued one before the new issues, the merge time as its age
     PICK_CLASS=1; PICK_PRIO=0; PICK_CREATED=$(awk -F '\t' -v c="$c" '$1 == c && $2 != "" { print $2; exit }' "$d/archive.queue" 2>/dev/null)
     [ -e "$(project_dir)/wt/_archive-$c/.git" ] && PICK_CLASS=0
@@ -892,10 +923,15 @@ _archive_drop() {
   awk -F '\t' -v c="$1" '$1 != c' "$q" > "$q.tmp" && mv "$q.tmp" "$q"
 }
 
+# _history_rows <change> <ref>: the History row(s) of <change> that HEAD added to ai/specs/ against <ref>
+_history_rows() {
+  git -C "$WT" diff "$2" HEAD -- "$SD/specs" 2>/dev/null | grep -E "^[+][|].*[|][[:space:]]*$1[[:space:]]*[|]" | sed 's/^+//' | head -n 10
+}
+
 # _desc_archive <change>: the archive MR's description — the History row(s) the session added, the retrospective line
 _desc_archive() {
   local c=$1 rows retro
-  rows=$(git -C "$WT" diff "origin/$ARCHIVE_BASE" HEAD -- "$SD/specs" 2>/dev/null | grep -E "^[+][|].*[|][[:space:]]*$c[[:space:]]*[|]" | sed 's/^+//' | head -n 10)
+  rows=$(_history_rows "$c" "origin/$ARCHIVE_BASE")
   retro=$(cat "$WT/.autopilot/retro" 2>/dev/null)
   printf 'Archive of `%s` by Regent autopilot after its MR was merged: `/regent:archive %s` on branch `%s` — the delta specs merged into `'"$SD"'/specs/`, the change moved to `'"$SD"'/changes/archive/`.\n\n' "$c" "$c" "$BRANCH"
   if [ -n "$rows" ]; then printf '## History\n\n| Date | Change | Type | Description |\n|------|--------|------|-------------|\n%s\n\n' "$rows"
@@ -1059,7 +1095,11 @@ _desc_spec() {
 }
 
 _desc_deliver() {
-  local c=$1 key=$2 p="$WT/$SD/changes/$1/proposal.md" v="$WT/$SD/changes/$1/verification.md" s9 last out
+  local c=$1 key=$2 rel arch="" p v s9 last out mb
+  rel=$(change_rel "$c")
+  # archive = in-mr: the change is archived on the branch — its files are under the archived directory
+  if _archive_state "$c"; then arch=$ARCH_DIR; fi
+  p="$WT/$rel/proposal.md"; v="$WT/$rel/verification.md"
   last=$(ls -t "$WT"/.autopilot/verify-*.report.md 2>/dev/null | head -n 1)
   s9=$(_stage9 "$last")
   if [ -n "$s9" ]; then
@@ -1067,10 +1107,12 @@ _desc_deliver() {
   else
     printf '## Goal\n\n%s\n\n' "$(_summary "$p")"
   fi
-  printf '## Verification\n\n%s (`'"$SD"'/changes/%s/verification.md`)\n\n' "$(grep -m1 '^Verdict:' "$v" 2>/dev/null)" "$c"
-  # scope = warn: the park rule's findings as one line (rules.sh)
-  if [ "$CFG_SCOPE" = warn ] && ! out=$(rule_scope "$c"); then
-    printf '**WARN** files outside Affected Files: %s\n\n' "$(printf '%s\n' "$out" | awk '{ sub(/^- /, ""); s = s (NR > 1 ? ", " : "") $0 } END { print s }')"
+  printf '## Verification\n\n%s (`%s/verification.md`)\n\n' "$(grep -m1 '^Verdict:' "$v" 2>/dev/null)" "$rel"
+  # scope = warn: the park rule's findings as one line (rules.sh); an archived change is out of sdd-check diff's sight —
+  # the findings were read before the archive session (step.sh step_run, .autopilot/scope-warn)
+  if [ "$CFG_SCOPE" = warn ]; then
+    if [ -n "$arch" ]; then out=$(cat "$WT/.autopilot/scope-warn" 2>/dev/null); else out=$(rule_scope "$c") || :; fi
+    [ -z "$out" ] || printf '**WARN** files outside Affected Files: %s\n\n' "$(printf '%s\n' "$out" | awk '{ sub(/^- /, ""); s = s (NR > 1 ? ", " : "") $0 } END { print s }')"
   fi
   if [ -z "$s9" ]; then
     awk '/^\|/ { print; t = 1; next } t { exit }' "$v" 2>/dev/null
@@ -1078,8 +1120,26 @@ _desc_deliver() {
     awk '/^## AC coverage/ { on = 1; next } on && /^## / { exit } on && /^\|/ { print }' "$v" 2>/dev/null
     echo
   fi
+  if [ -n "$arch" ]; then
+    mb=$(git -C "$WT" merge-base HEAD "origin/$(_base_branch)" 2>/dev/null)
+    _desc_archived "$c" "$arch" "$mb"
+  fi
   printf '## Decisions made by autopilot\n\n%s\n\n---\nRegent autopilot · ≈ $%s in sessions · branch `%s`\n\n%s\n' \
     "$(_assumptions "$p")" "$(_task_spent "$key")" "$BRANCH" "$(_closes "$key")"
+}
+
+# _desc_archived <change> <archived dir> <merge base>: the `## Archive` block of an MR that carries its archive (archive =
+# in-mr) — the archived directory, the ai/specs/ files the branch changed, the History row(s), the retrospective line
+_desc_archived() {
+  local c=$1 dir=$2 mb=$3 specs rows retro
+  specs=$(git -C "$WT" -c core.quotepath=off diff --name-only ${mb:+"$mb"} HEAD -- "$SD/specs" 2>/dev/null | awk 'NF { print "- `" $0 "`" }')
+  rows=$(_history_rows "$c" "origin/$(_base_branch)")
+  retro=$(cat "$WT/.autopilot/retro" 2>/dev/null)
+  printf '## Archive\n\nArchived in this MR (`archive = in-mr`): `/regent:archive %s` merged the delta specs into `%s/specs/` and moved the change to `%s/` — one commit, `chore: archive %s`.\n\n' "$c" "$SD" "$dir" "$c"
+  if [ -n "$specs" ]; then printf 'Main specs changed:\n\n%s\n\n' "$specs"; else printf 'No main spec changed (the change has no delta specs).\n\n'; fi
+  if [ -n "$rows" ]; then printf '### History\n\n| Date | Change | Type | Description |\n|------|--------|------|-------------|\n%s\n\n' "$rows"
+  else printf '### History\n\nNo History row (no main spec of the change).\n\n'; fi
+  printf '### Retrospective\n\n%s\n\n' "${retro:-not stated in the report of the session}"
 }
 
 # _open_mr <draft|ready> <title> <description-file>: push (GitLab: with the merge_request push options), then the
@@ -1134,7 +1194,7 @@ _held() {
 }
 
 select_act() {
-  local outcome=$1 step=$2 report=$3 key=$PICK_KEY c=$PICK_CHANGE cost spent tasks desc title
+  local outcome=$1 step=$2 report=$3 key=$PICK_KEY c=$PICK_CHANGE cost spent tasks desc title sfx
   cost=$(LC_ALL=C awk -v a="$(_task_spent "$key")" -v b="$SPENT_BEFORE" 'BEGIN { printf "%.2f", a - b }')
   spent=$(_task_spent "$key")
   case "$outcome" in
@@ -1183,11 +1243,13 @@ $(cat "$report" 2>/dev/null)$(_audit_tail "$key")" || return 2
       return 0 ;;
     deliver)
       desc="$TICK_TMP/mr.md"; _desc_deliver "$c" "$key" > "$desc"; _audit_mr "$key" "$desc" ready
+      # an MR that carries its archive (archive = in-mr) says so in the delivery comment
+      sfx=""; ! _archive_state "$c" || sfx=" · archived in the MR"
       _open_mr ready "$PICK_TITLE" "$desc" || { echo "ERROR the MR failed — the next tick tries again"; return 3; }
       if [ -f "$WT/.autopilot/rework" ]; then
         # the end of a rework round: a reply per review comment, the round in the comment (its count lives there)
         _rework_replies "$key" || { echo "ERROR a review reply failed — the next tick tries again"; return 3; }
-        _post "$key" "Regent autopilot: delivered on $AP_HOST, branch \`$BRANCH\` — rework round $(_rw_get round) · ${MR_URL:-push done}. ≈ \$$spent in sessions.$(_aside)" || return 2
+        _post "$key" "Regent autopilot: delivered on $AP_HOST, branch \`$BRANCH\` — rework round $(_rw_get round) · ${MR_URL:-push done}$sfx. ≈ \$$spent in sessions.$(_aside)" || return 2
         trk label "$key" "-$L_WORKING" "-$L_REWORK" "+$L_REVIEW" || return 2
         _remove_worktree
         return 0
@@ -1195,9 +1257,9 @@ $(cat "$report" 2>/dev/null)$(_audit_tail "$key")" || return 2
       if [ -f "$WT/.autopilot/sync-review" ]; then
         # back to review after a sync: `released`, not `delivered` — the review comments since the last delivery
         # still count for a rework round (_rework_info)
-        _post "$key" "Regent autopilot: released on $AP_HOST, branch \`$BRANCH\` — up to date with \`$(_base_branch)\` · ${MR_URL:-push done}. ≈ \$$spent in sessions.$(_aside)" || return 2
+        _post "$key" "Regent autopilot: released on $AP_HOST, branch \`$BRANCH\` — up to date with \`$(_base_branch)\` · ${MR_URL:-push done}$sfx. ≈ \$$spent in sessions.$(_aside)" || return 2
       else
-        _post "$key" "Regent autopilot: delivered on $AP_HOST, branch \`$BRANCH\` — ${MR_URL:-push done, open the MR from the branch}. ≈ \$$spent in sessions.$(_aside)" || return 2
+        _post "$key" "Regent autopilot: delivered on $AP_HOST, branch \`$BRANCH\` — ${MR_URL:-push done, open the MR from the branch}$sfx. ≈ \$$spent in sessions.$(_aside)" || return 2
       fi
       trk label "$key" "-$L_WORKING" "+$L_REVIEW" || return 2
       _remove_worktree
@@ -1224,8 +1286,9 @@ select_run() {
   TICK_KEY=$key; TICK_STEP=$PICK_STEP
   # a triage: no claim, no worktree of the issue, no label but the result's (docs/autopilot.md#triage)
   if [ "$PICK_STEP" = triage ]; then _triage_pick; return $?; fi
-  # an archive after merge: no issue claim, its own worktree and branch (docs/autopilot.md#archive-after-merge)
-  if [ "$PICK_STEP" = archive ]; then _archive_run_pick; return $?; fi
+  # an archive after merge (the safety net): no issue claim, its own worktree and branch (docs/autopilot.md#archive);
+  # an in-MR archive is an issue's step in its own worktree — the step_run below
+  if [ "$PICK_STEP" = archive ] && [ "${PICK_SAFETY:-0}" = 1 ]; then _archive_run_pick; return $?; fi
   # an idle chore: no issue, its own worktree (dependency-update) or none (stale) (docs/autopilot.md#idle-chores)
   case "$PICK_STEP" in stale|dependency-update) chore_run_pick; return $? ;; esac
   [ "$PICK_APPROVED" = 1 ] && args+=(--approved)
