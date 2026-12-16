@@ -322,15 +322,17 @@ default); `doctor` prints `OK notify: off (notify.command empty)`, or `OK notify
 first word, a `WARN` when it is not on `PATH` or not executable; the rest of the command is never printed, and `doctor`
 never runs it.
 
-The command is a shell snippet (`bash -c`). The issue arrives as arguments and as environment variables, never inside
-the text of the snippet, so a title or a reason with quotes and `$(…)` is only data:
+A program alone — one word with no shell syntax, `~/` for the home directory — runs as it is and gets the five
+arguments; anything else is a snippet for `bash -c`, whose `$1`..`$5` are the arguments (a snippet that starts a program
+passes them on with `"$@"`). The issue arrives as arguments and as environment variables, never inside the text of the
+command, so a title or a reason with quotes and `$(…)` is only data:
 
 | Argument | Variable | Content |
 | -------- | -------- | ------- |
 | `$1` | `REGENT_NOTIFY_KEY` | the issue key |
 | `$2` | `REGENT_NOTIFY_STEP` | the step that parked (`propose`, `apply`, `verify`, `rework`, `triage`, `archive`; `-` when unknown) |
 | `$3` | `REGENT_NOTIFY_OUTCOME` | `needs-human` or `failed` |
-| `$4` | `REGENT_NOTIFY_REASON` | the reason in one line (at most 160 bytes), the first question of the park |
+| `$4` | `REGENT_NOTIFY_REASON` | the park's first line (at most 160 bytes): the first question of the report, which can quote project data — see below |
 | `$5` | `REGENT_NOTIFY_URL` | the issue's `https` link, `-` without one |
 | — | `REGENT_NOTIFY_TODO` | what to do, as the park comment says |
 | — | `REGENT_NOTIFY_PROJECT`, `REGENT_NOTIFY_HOST` | the project's directory name, the host of the tick |
@@ -338,7 +340,7 @@ the text of the snippet, so a title or a reason with quotes and `$(…)` is only
 It runs in the project root, with stdin from `/dev/null`, and without the runner's secrets (`REGENT_TRACKER_TOKEN`, the
 Trello key, the Jira email, the git token, `ANTHROPIC_API_KEY`, the webhook of the report) and the Claude login — the
 variables a `git commit` of the runner does not get either. Its output is discarded: nothing it prints is logged.
-A tick waits for it for at most `REGENT_NOTIFY_TIMEOUT` seconds (default 30; no `timeout` command needed) and then ends it.
+A tick waits for it for at most `REGENT_NOTIFY_TIMEOUT` seconds (default 30; no `timeout` command needed) and then ends it — with `setsid` on the machine, the whole process group, grandchildren included.
 `ticks.log` gets one line per call, `NOTIFY <key> <kind> ok`, `NOTIFY <key> <kind> failed exit=<n>` or `NOTIFY <key>
 <kind> timeout`; a failure also prints `WARN  notify.command failed for <key> (…)` — and changes nothing else: the park
 stands, the tick's exit code is the same.
@@ -355,13 +357,19 @@ local to the machine. A secret the notification needs goes in the same file (`NT
 file's names are exported to the tick, so the notification sees them (the runner's own secrets, listed above, are stripped) — and so do the step sessions, so use a topic you can rotate. A `#` after a space starts a comment in the conf: write
 a command that needs one in a script.
 
-An [ntfy](https://ntfy.sh) push to a phone, as a script `~/bin/regent-ntfy.sh` and `REGENT_NOTIFY_COMMAND=~/bin/regent-ntfy.sh "$@"` (with `NTFY_TOPIC=…` beside it):
+An [ntfy](https://ntfy.sh) push to a phone, as a script `~/bin/regent-ntfy.sh` and `REGENT_NOTIFY_COMMAND=~/bin/regent-ntfy.sh` in the env file (with `NTFY_TOPIC=…` beside it):
 
 ```bash
 #!/usr/bin/env bash
 # $1 key · $2 step · $3 kind · $4 reason · $5 url
 curl -fsS -m 10 -H "Title: Regent: $3 on $1 ($2)" -H "Click: $5" -d "$4" "https://ntfy.sh/$NTFY_TOPIC"
 ```
+
+**What leaves the machine.** `$4` / `REGENT_NOTIFY_REASON` is the park's first line — the model's own question or the first
+line of the report — and `REGENT_NOTIFY_TODO` names the config key or label; both can quote project data (file names,
+amounts, names). They go wherever your command sends them: a public service such as ntfy.sh shows a topic to anyone who
+knows its name, so choose a private target (a self-hosted server, a topic that is a long random string, your own mail) or
+send only `$1` and `$5` and read the reason on the issue.
 
 A mail through the machine's `mail` command, in the conf (no secret in it):
 
