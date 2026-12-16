@@ -167,6 +167,7 @@ STOP_FILE="$AP_HOME/STOP"
 . "$HERE/autopilot/shadow.sh"
 . "$HERE/autopilot/schedule.sh"
 . "$HERE/autopilot/report.sh"
+. "$HERE/autopilot/attention.sh"
 . "$HERE/autopilot/audit.sh"
 . "$HERE/autopilot/projects.sh"
 project_dir() { echo "$AP_HOME/$(basename "$(pwd)")-$(pwd | cksum | cut -d' ' -f1)"; }
@@ -253,6 +254,7 @@ tick_end() {
   else
     _log_line "$line"
   fi
+  attn_end "$code"
   exit "$code"
 }
 
@@ -343,6 +345,8 @@ cmd_tick() {
   trap 'rm -rf "$LOCK_DIR" "$TICK_TMP"' EXIT
   # the ledger's daily prune (limits.sh): the first live tick of the day past its lock; the shadow ledger stays
   shadow_on || limits_prune
+  # from here on this tick keeps human.tsv (attention.sh): a live tick only, never shadow mode
+  shadow_on || ATTN_WRITE=1
   # /regent commands in comments (commands.sh): before the kill switch, the window and the choice of work
   # a tracker error here ends the tick after the morning report (which notes a failed list) — no work without it
   if [ "$part" != run ]; then commands_run; cmd_rc=$?; fi
@@ -361,6 +365,7 @@ cmd_tick() {
   [ "$cmd_rc" = 0 ] || tick_end 2
   if [ "$phase" = off ]; then
     echo "INFO outside the window $CFG_SCHEDULE_WINDOW ($CFG_SCHEDULE_DAYS), schedule.outside = off"
+    attn_outside
     tick_end 11
   fi
   export AUTOPILOT_PHASE=$phase

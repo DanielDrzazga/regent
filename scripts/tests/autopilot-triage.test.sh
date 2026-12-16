@@ -64,7 +64,7 @@ elif [ "$method" = POST ] && [[ $path =~ ^$GH/issues/([0-9]+)/labels$ ]]; then
   upd --arg k "${BASH_REMATCH[1]}" --slurpfile d "$data" '(.issues[] | select(.key == $k) | .labels) |= (. + $d[0].labels | unique)'
   body='[]'
 elif [ "$method" = DELETE ] && [[ $path =~ ^$GH/issues/([0-9]+)/labels/(.+)$ ]]; then
-  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
+  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]//%3A/:}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
   body='[]'
 elif [ "$method" = POST ] && [[ $path =~ ^$GH/issues/([0-9]+)/comments$ ]]; then
   k=${BASH_REMATCH[1]}; t=$(tick_clock)
@@ -271,9 +271,10 @@ issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
 tick
 expect_code 3
 expect_has "TICK 3 phase=window picked=1 step=triage outcome=needs-human"
-expect_eq "$(labels_of 1)" "regent,regent-needs-human,size:M"
+expect_eq "$(labels_of 1)" "regent,regent-needs-human,regent-why:question,size:M"
 c=$(last_comment 1)
-printf '%s\n' "$c" | head -n 1 | grep -qF 'Regent autopilot: needs a person (`triage`) — answer in a comment below, then remove the `regent-needs-human` label.' && ok || bad "needs-human comment head: $c"
+printf '%s\n' "$c" | head -n 1 | grep -qxF '**Regent autopilot needs you** — triage: Who may call the endpoint?. **To do:** answer in a comment on the issue, then remove `regent-needs-human`.' && ok || bad "headline: $c"
+printf '%s\n' "$c" | sed -n 3p | grep -qF 'Regent autopilot: needs a person (`triage`) — answer in a comment below, then remove the `regent-needs-human` label.' && ok || bad "needs-human comment head: $c"
 printf '%s\n' "$c" | grep -qxF 'Regent autopilot triage: Add a rate-limited ping. · size M · type feature (advisory: the labels decide) · areas src/, ai/docs/' && ok || bad "triage line: $c"
 printf '%s\n' "$c" | grep -qx '## NEEDS HUMAN' && ok || bad "NEEDS HUMAN heading: $c"
 printf '%s\n' "$c" | grep -qx '1. Who may call the endpoint?' && ok || bad "question 1: $c"
@@ -472,7 +473,7 @@ echo notready > "$T/triage.mode"
 issue 2 alice regent 2026-11-10T11:00:00Z "Add ping"
 triage_cmd --post 2
 expect_code 3
-expect_eq "$(labels_of 2)" "regent,regent-needs-human,size:M"
+expect_eq "$(labels_of 2)" "regent,regent-needs-human,regent-why:question,size:M"
 last_comment 2 | grep -qx '## NEEDS HUMAN' && ok || bad "no NEEDS HUMAN comment: $(last_comment 2)"
 
 name="triage <key>: a key outside the queue (a foreign author, a parked issue, no such issue) → exit 2, no session"

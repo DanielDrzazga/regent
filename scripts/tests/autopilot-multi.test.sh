@@ -72,7 +72,7 @@ elif [ "$method" = POST ] && [[ $path =~ ^/issues/([0-9]+)/labels$ ]]; then
   upd --arg k "${BASH_REMATCH[1]}" --slurpfile d "$data" '(.issues[] | select(.key == $k) | .labels) |= (. + $d[0].labels | unique)'
   body='[]'
 elif [ "$method" = DELETE ] && [[ $path =~ ^/issues/([0-9]+)/labels/(.+)$ ]]; then
-  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
+  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]//%3A/:}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
   body='[]'
 elif [ "$method" = POST ] && [[ $path =~ ^/issues/([0-9]+)/comments$ ]]; then
   upd '.clock += 1'; t=$(jq -r '1794830400 + .clock | todate' "$S")

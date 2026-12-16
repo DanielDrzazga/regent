@@ -164,7 +164,8 @@ command_apply() {
     status)
       text=$(_cmd_status "$key" "$labels") ;;
     retry)
-      trk label "$key" "-$L_FAILED" "-$L_NEEDS" || return 2
+      # shellcheck disable=SC2046
+      trk label "$key" "-$L_FAILED" "-$L_NEEDS" $(attn_why_off "$labels") || return 2
       change=$(_wt_change "$key")
       if [ -n "$change" ]; then worktree_path "$change"; rm -f "$WT/.autopilot/attempts"; fi
       CMD_CHANGED=1
@@ -188,7 +189,7 @@ command_apply() {
       CMD_CHANGED=1 ;;
     abandon)
       text=$(_cmd_abandon "$key")
-      trk label "$key" "-$CFG_LABEL" "-$L_WORKING" "-$L_NEEDS" "-$L_SPEC" "-$L_APPROVED" "-$L_REVIEW" "-$L_REWORK" "-$L_FAILED" "-$L_EPIC" || return 2
+      trk label "$key" "-$CFG_LABEL" "-$L_WORKING" "-$L_NEEDS" "-$L_SPEC" "-$L_APPROVED" "-$L_REVIEW" "-$L_REWORK" "-$L_FAILED" "-$L_EPIC" $(attn_why_off "$labels") || return 2
       CMD_CHANGED=1
       text="abandoned: $text; the labels and the opt-in label \`$CFG_LABEL\` removed, the branch stays." ;;
     approve-split)

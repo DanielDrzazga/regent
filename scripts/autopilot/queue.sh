@@ -277,7 +277,8 @@ $list
 The oversized Draft on branch \`$br\` was not pushed and is deleted locally (its logs stay on the host)." || return 2
     : > "$WT/.autopilot/split.commented"
   fi
-  trk label "$key" "+$L_EPIC" "-$L_NEEDS" "-$L_WORKING" || return 2
+  # shellcheck disable=SC2046
+  trk label "$key" "+$L_EPIC" "-$L_NEEDS" "-$L_WORKING" $(attn_why_off "$labels") || return 2
   _remove_worktree
   if [ -e "$WT/.git" ]; then echo "WARN the worktree $WT stays — the branch $br is not deleted"
   else git branch -q -D "$br" < /dev/null 2>/dev/null && echo "INFO branch $br deleted (never pushed)"; fi
@@ -356,12 +357,17 @@ _split_act() {
   fi
   list=""
   grep -q 'SPLIT PROPOSAL' "$report" 2>/dev/null || list=$(awk -F '\t' '{ printf "\n%d. %s — %s", $1, $2, $3 }' "$WT/.autopilot/split.tsv")
-  _post "$key" "Regent autopilot: needs a person (\`$step\`, branch \`$BRANCH\`, not pushed) — the change is larger than its max_size. Comment \`/regent approve-split\` to open the child issues of the split proposal (this issue becomes an epic, \`$L_EPIC\`), or answer in a comment and remove the \`$L_NEEDS\` label to go on with it as one change.
+  attn_prepare needs-human split "$report" "the change is larger than its max_size — a split proposal waits"
+  _post "$key" "$ATTN_HEAD
+
+Regent autopilot: needs a person (\`$step\`, branch \`$BRANCH\`, not pushed) — the change is larger than its max_size. Comment \`/regent approve-split\` to open the child issues of the split proposal (this issue becomes an epic, \`$L_EPIC\`), or answer in a comment and remove the \`$L_NEEDS\` label to go on with it as one change.
 
 $(cat "$report" 2>/dev/null)${list:+
 
 ## SPLIT PROPOSAL (as read by the runner)$list}$(_audit_tail "$key")" || return 2
-  trk label "$key" "-$L_WORKING" "+$L_NEEDS" || return 2
+  # shellcheck disable=SC2086
+  trk label "$key" "-$L_WORKING" "+$L_NEEDS" $ATTN_WHY || return 2
+  attn_park "$key" needs-human "$step"
   return 3
 }
 

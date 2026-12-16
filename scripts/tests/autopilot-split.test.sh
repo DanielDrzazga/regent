@@ -274,7 +274,7 @@ pushed && bad "the oversized Draft was pushed" || ok
 comments_of 7 | grep -q '^Regent autopilot: needs a person (`propose`, branch `regent/'"$W"'`, not pushed) — the change is larger' && ok || bad "comment: $(comments_of 7)"
 comments_of 7 | grep -qF 'Comment `/regent approve-split`' && ok || bad "no approve-split hint"
 comments_of 7 | grep -qF '### 2. Search notes' && ok || bad "the proposal is not in the comment"
-expect_eq "$(labels_of 7)" "bug,priority:high,regent,regent-needs-human"
+expect_eq "$(labels_of 7)" "bug,priority:high,regent,regent-needs-human,regent-why:split"
 expect_eq "$(awk 'END { print NR }' "$PD/wt/$W/.autopilot/split.tsv")" 3
 expect_eq "$(nissues)" 1
 
@@ -346,7 +346,7 @@ tick
 expect_code 3
 expect_has "WARN the split of 7 stopped"
 expect_eq "$(nissues)" 2
-expect_eq "$(labels_of 7)" "bug,priority:high,regent,regent-needs-human"
+expect_eq "$(labels_of 7)" "bug,priority:high,regent,regent-needs-human,regent-why:split"
 comments_of 7 | grep -qF '/regent approve-split' && ok || bad "comment: $(comments_of 7)"
 say alice "/regent approve-split"
 window 13:00-14:00
