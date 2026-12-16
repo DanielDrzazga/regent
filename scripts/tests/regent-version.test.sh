@@ -3,6 +3,7 @@
 # Usage: bash scripts/tests/regent-version.test.sh      (exit code 0 = all green)
 
 set -u
+unset $(compgen -e | grep -E '^(EVAL_)?REGENT_')   # the caller's Regent environment never reaches a test
 HERE=$(cd "$(dirname "$0")" && pwd)
 LIB="$HERE/../lib/regent-version.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/regent-version-test.XXXXXX")
