@@ -113,7 +113,7 @@ attn_todo() {
 # attn_prepare <kind> <cat> <report> [reason]: ATTN_* for a park (see the header). cat: tools, rule, rework, split,
 # question or archive (labelled question); the reason is the argument, else read from the report
 attn_prepare() {
-  local kind=$1 cat=$2 report=$3 reason=${4:-} t l
+  local kind=$1 cat=$2 report=$3 reason=${4:-} t l _al
   ATTN_CAT=$cat; [ "$cat" != archive ] || ATTN_CAT=question
   [ -n "$reason" ] || reason=$(attn_reason "$report")
   ATTN_REASON=$(attn_clean "$reason")
@@ -121,7 +121,8 @@ attn_prepare() {
   t=${ATTN_REASON%[.:;]}; [ "$t" != - ] || t="a step needs your answer"
   ATTN_HEAD="**Regent autopilot needs you** — $t. **To do:** ${ATTN_TODO%[.]}."
   ATTN_WHY="+$L_WHY:$ATTN_CAT"
-  for l in $(printf '%s' "${PICK_LABELS:-}" | tr ',' ' '); do
+  IFS=, read -ra _al <<< "${PICK_LABELS:-}"
+  for l in "${_al[@]}"; do
     case "$l" in "$L_WHY:$ATTN_CAT") ;; "$L_WHY":*) ATTN_WHY="$ATTN_WHY -$l" ;; esac
   done
 }
@@ -201,27 +202,69 @@ attn_archive_mr() {
   } | attn_store - -
 }
 
-# _attn_archive_keep: stdin rows → stdout; an archive-review row goes when the archive is merged or the MR closed, as far
-# as the refs of the last fetch say (no network): the change is gone from <SDD directory>/changes/ on the base, or the
-# <prefix><change>-archive branch is gone from origin. An unknown base keeps the row.
+# _attn_base: the base branch from local config or refs (no network); empty when unknown
+_attn_base() {
+  local b=${CFG_BASE_BRANCH:-$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)}
+  b=${b#origin/}
+  [ -n "$b" ] && git rev-parse -q --verify "origin/$b" >/dev/null 2>&1 && printf '%s' "$b"
+  return 0
+}
+
+# _attn_archive_keep: stdin rows → stdout; an archive-review or archive-conflict row goes when the archive is merged or
+# the MR closed, as far as the refs of the last fetch say (no network): the change is gone from <SDD directory>/changes/
+# on the base, or the <prefix><change>-archive branch is gone from origin (the fetch prunes). A branch that is not
+# behind the base and does not merge into it (git merge-tree, git 2.38 or newer; older → unknown) turns the row into an
+# archive-conflict (counted); a row whose conflict is gone turns back. An unknown base keeps the row as it is.
 _attn_archive_keep() {
-  local line kind key base
-  base=${CFG_BASE_BRANCH:-$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)}; base=${base#origin/}   # local refs only
+  local line kind key step since reason todo url title base br mt rc files f
+  base=$(_attn_base)
   while IFS= read -r line; do
     kind=${line%%"$TAB"*}
-    if [ "$kind" = archive-review ] && [ -n "$base" ]; then
-      key=${line#*"$TAB"}; key=${key%%"$TAB"*}
-      git rev-parse -q --verify "origin/$base" >/dev/null 2>&1 || { printf '%s\n' "$line"; continue; }
-      git cat-file -e "origin/$base:$SD/changes/$key/proposal.md" 2>/dev/null || continue
-      git show-ref -q --verify "refs/remotes/origin/$CFG_BRANCH_PREFIX$key-archive" || continue
-    fi
-    printf '%s\n' "$line"
+    case "$kind" in
+      archive-review|archive-conflict)
+        if [ -z "$base" ]; then printf '%s\n' "$line"; continue; fi
+        IFS="$TAB" read -r kind key step since reason todo url title <<EOF2
+$line
+EOF2
+        git cat-file -e "origin/$base:$SD/changes/$key/proposal.md" 2>/dev/null || continue
+        br="origin/$CFG_BRANCH_PREFIX$key-archive"
+        git rev-parse -q --verify "refs/remotes/$br" >/dev/null 2>&1 || continue
+        rc=0
+        if ! git merge-base --is-ancestor "origin/$base" "$br" 2>/dev/null; then
+          mt=$(git merge-tree --write-tree --name-only "origin/$base" "$br" 2>/dev/null) || rc=$?
+        fi
+        if [ "$rc" = 1 ]; then
+          files=$(printf '%s\n' "$mt" | sed -n '2,/^$/p' | grep -v '^$' | head -n 3 | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+          _attn_row archive-conflict "$key" "$step" "$since" "the archive MR conflicts with $base" \
+            "merge origin/$base into $CFG_BRANCH_PREFIX$key-archive and push (add/add on ${files:-$SD/specs/<domain>.md}: keep both blocks), or close the MR" "$url" "$title"
+        elif [ "$rc" = 0 ] && [ "$kind" = archive-conflict ]; then
+          _attn_row archive-review "$key" "$step" "$since" "the archive MR is open" "review and merge the archive MR" "$url" "$title"
+        else
+          printf '%s\n' "$line"
+        fi ;;
+      *) printf '%s\n' "$line" ;;
+    esac
   done
+}
+
+# attn_parked_prune: archive.parked lines whose change is gone from <SDD directory>/changes/ on the base (a person ran
+# /regent:archive by hand) — local refs only; an unknown base keeps everything
+attn_parked_prune() {
+  local f base c line changed=0 tmp
+  f="$(project_dir)/archive.parked"; [ -s "$f" ] || return 0
+  base=$(_attn_base); [ -n "$base" ] || return 0
+  tmp="$f.tmp.$$"; : > "$tmp"
+  while IFS= read -r line; do
+    c=${line%%"$TAB"*}
+    if [ -n "$c" ] && ! git cat-file -e "origin/$base:$SD/changes/$c/proposal.md" 2>/dev/null; then changed=1; continue; fi
+    printf '%s\n' "$line" >> "$tmp"
+  done < "$f"
+  if [ "$changed" = 1 ]; then mv -f "$tmp" "$f"; else rm -f "$tmp"; fi
 }
 
 # attn_list <list TSV>
 attn_list() {
-  local list=$1 key author labels created title updated native kind old step since reason todo url l why gone=0 now ok
+  local list=$1 key author labels created title updated native kind old step since reason todo url l _al why gone=0 now ok
   _attn_live || return 0
   [ -z "${SELECT_LIST+x}" ] || return 0
   now=$(ap_now); ok="$TICK_TMP/human.new"; : > "$ok"; : > "$TICK_TMP/human.keys"
@@ -231,7 +274,7 @@ attn_list() {
     printf '%s\n' "$key" >> "$TICK_TMP/human.keys"
     # regent-why:* without regent-needs-human: a person answered — the category is stale
     why=""
-    for l in $(printf '%s' "$labels" | tr ',' ' '); do case "$l" in "$L_WHY":*) why="$why -$l" ;; esac; done
+    IFS=, read -ra _al <<< "$labels"; for l in "${_al[@]}"; do case "$l" in "$L_WHY":*) why="$why -$l" ;; esac; done
     if [ -n "$why" ] && ! _has "$labels" "$L_NEEDS" && ! _print_on; then
       # shellcheck disable=SC2086
       trk label "$key" $why >/dev/null 2>&1 || echo "WARN  could not remove the stale $L_WHY label of $key"
@@ -275,10 +318,18 @@ EOF
 
 # attn_outside: before a tick ends outside its window — the list the gate read (commands.sh), no extra call
 attn_outside() {
+  local fresh
   _attn_live || return 0
   [ -f "$TICK_TMP/list" ] || return 0
   cp "$TICK_TMP/list" "$TICK_TMP/list.queue" 2>/dev/null
+  # an issue with the opt-in label and no Regent state that no row knows: the next window has work — not idle
+  fresh=$(awk -F '\t' -v opt="$CFG_LABEL" -v rows="$(attn_rows | cut -f2 | tr '\n' ' ')" '
+    BEGIN { n = split(rows, r, " "); for (i = 1; i <= n; i++) known[r[i]] = 1 }
+    { m = split($3, l, ","); has = 0; st = 0
+      for (i = 1; i <= m; i++) { if (l[i] == opt) has = 1; if (l[i] ~ /^regent-(needs-human|review|failed|working|spec-review|rework|epic)$/) st = 1 }
+      if (has && !st && !($1 in known)) { print $1; exit } }' "$TICK_TMP/list")
   attn_list "$(cat "$TICK_TMP/list")"
+  [ -z "$fresh" ] || attn_store - 0 < <(attn_rows)
 }
 
 # attn_park <key> <kind> <step>: after the park's label (attn_prepare first)
@@ -303,6 +354,7 @@ attn_park() {
 attn_end() {
   local code=$1 idle=- sel tmp line key kind reason old since title
   _attn_live && [ -d "${TICK_TMP:-}" ] || return 0
+  attn_parked_prune
   sel="$TICK_TMP/select.out"; [ -f "$sel" ] || sel="$TICK_TMP/select.print"
   case "$code" in
     10) if [ "${TICK_KEY:--}" = - ]; then idle=1; else idle=0; fi ;;
@@ -334,8 +386,8 @@ attn_end() {
 # attn_why_off <labels(comma)>: `-regent-why:<cat>` arguments for the category labels among them — where the runner
 # itself removes regent-needs-human (/regent retry, abandon, a split)
 attn_why_off() {
-  local l
-  for l in $(printf '%s' "$1" | tr ',' ' '); do
+  local l _al
+  IFS=, read -ra _al <<< "$1"; for l in "${_al[@]}"; do
     case "$l" in "$L_WHY":*) printf '%s\n' "-$l" ;; esac
   done
 }

@@ -584,6 +584,9 @@ expect_not "allowed_tools has no Bash(mkdir:*)"
 good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = off" "allowed_tools = Read,Write,Edit,Bash(git:*)"
 run "$(at 0 23 0)" doctor; expect_code 0
 expect_not "allowed_tools has no Bash(mkdir:*)"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = mr" "allowed_tools = Read, Write ,Bash(git:*), Bash(mkdir:*)"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_not "allowed_tools has no Bash(mkdir:*)"
 good_conf "git.push_url = https://git.example.com/acme/app.git"
 
 name="doctor: the installed schedule job runs another plugin path → WARN; this plugin's path → OK; none installed → silent"

@@ -507,7 +507,7 @@ _sync_fetch() {
   [ -z "${SYNC_FETCHED:-}" ] || return 0
   SYNC_FETCHED=1
   { shadow_on || _print_pure; } && return 0
-  git fetch -q origin < /dev/null 2>/dev/null || echo "WARN  git fetch origin failed — the base and branch refs may be old" >&2
+  git fetch -q --prune origin < /dev/null 2>/dev/null || echo "WARN  git fetch origin failed — the base and branch refs may be old" >&2
 }
 
 # _sync_due <key> <labels> <title>: 0 when an issue in regent-review (no rework round due) gets a sync — sync_base =
@@ -853,7 +853,7 @@ _archive_parked() { awk -F '\t' -v c="$1" '$1 == c { f = 1 } END { exit !f }' "$
 # _archive_refresh: at most once per ARCHIVE_EVERY seconds — fetch, mr-merged, the changes still to archive into
 # <dir>/archive.queue (change <TAB> merged-at); a failed mr-merged keeps the old queue and is tried next tick
 _archive_refresh() {
-  local d now last base out br at c n=0
+  local d now last base out br at c k n=0
   # select --print reads the queue as the last tick left it
   _print_pure && return 0
   d=$(_archive_dir); mkdir -p "$d"
@@ -874,6 +874,11 @@ _archive_refresh() {
     git cat-file -e "origin/$base:$SD/changes/$c/proposal.md" 2>/dev/null || continue
     # an archive branch on the remote: its archive MR is open (or was closed by a person)
     git show-ref -q --verify "refs/remotes/origin/$CFG_BRANCH_PREFIX$c-archive" && continue
+    # a merged issue is closed by the tracker, but regent-review stays: take it off once, when the change is first queued
+    k=$(_archive_key "$c")
+    if [ -n "$k" ] && ! shadow_on && ! awk -F '\t' -v c="$c" '$1 == c { f = 1 } END { exit !f }' "$d/archive.queue" 2>/dev/null; then
+      trk label "$k" "-$L_REVIEW" > /dev/null 2>&1 || true
+    fi
     printf '%s\t%s\n' "$c" "$at" >> "$d/archive.queue.tmp"; n=$((n + 1))
   done <<EOF
 $out
@@ -1266,6 +1271,7 @@ $(cat "$report" 2>/dev/null)$(_audit_tail "$key")" || return 2
       _open_mr draft "Draft: $PICK_TITLE" "$desc" || { echo "ERROR the draft MR failed — the next tick tries again"; return 3; }
       _post "$key" "Regent autopilot: the Draft proposal is ready for review — ${MR_URL:-branch \`$BRANCH\`}. Add the \`$L_APPROVED\` label to accept it.$(_aside)" || return 2
       trk label "$key" "-$L_WORKING" "+$L_SPEC" || return 2
+      attn_prepare approve question "$report" "the Draft proposal is ready for review"; attn_park "$key" approve "$step"
       return 0 ;;
     deliver)
       desc="$TICK_TMP/mr.md"; _desc_deliver "$c" "$key" > "$desc"; _audit_mr "$key" "$desc" ready

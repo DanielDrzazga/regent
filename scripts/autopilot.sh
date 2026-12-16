@@ -386,7 +386,7 @@ cmd_tick() {
     select_print > "$TICK_TMP/candidate" 2> "$TICK_TMP/select.err"; rc=$?
     cat "$TICK_TMP/select.err"
     case "$rc" in
-      0) printf 'CANDIDATE\t%s\n' "$(cat "$TICK_TMP/candidate")"; exit 0 ;;
+      0) printf 'CANDIDATE\t%s\n' "$(cat "$TICK_TMP/candidate")"; attn_end 0; exit 0 ;;
       2) tick_end 2 ;;
       12) _limits_line; tick_end 12 ;;
       *) echo "INFO nothing runnable"; tick_end 10 ;;
@@ -592,7 +592,7 @@ _status_state() {
   ST_HDR=$(attn_header "$pd"); ST_ITEMS=$(attn_items "$pd")
   while IFS="$TAB" read -r kind _; do
     case "$kind" in
-      needs-human|failed|approve|blocked-unknown|archive) cnt=$((cnt + 1)) ;;
+      needs-human|failed|approve|blocked-unknown|archive|archive-conflict) cnt=$((cnt + 1)) ;;
       review|archive-review) rev=$((rev + 1)) ;;
     esac
   done <<EOF
@@ -671,7 +671,7 @@ _status_offline() {
     [ "$ST_COUNT" -eq 0 ] || echo "waiting for you ($ST_COUNT) — only archive.parked is known:"
   fi
   while IFS="$TAB" read -r kind key step since reason todo url title; do
-    case "$kind" in needs-human|failed|approve|blocked-unknown|archive) ;; *) continue ;; esac
+    case "$kind" in needs-human|failed|approve|blocked-unknown|archive|archive-conflict) ;; *) continue ;; esac
     printf '  %s %s %s since %s — %s\n' "$key" "$kind" "$step" "$(_status_date "$since")" "$reason"
     printf '      → %s%s\n' "$todo" "$([ "$url" = - ] || printf ' %s' "$url")"
   done <<EOF
@@ -1019,7 +1019,7 @@ _doctor_notify() {
 # `mkdir -p <SDD>/changes/archive` and would be denied; a WARN naming the key
 _doctor_tools() {
   [ "$CFG_ARCHIVE" != off ] || return 0
-  case ",$CFG_ALLOWED_TOOLS," in
+  case "$(printf "%s" ",$CFG_ALLOWED_TOOLS," | sed 's/ *, */,/g')" in
     *",Bash(mkdir:*),"*|*",Bash,"*|*",Bash(*),"*) return 0 ;;
   esac
   warn "archive = $CFG_ARCHIVE but allowed_tools has no Bash(mkdir:*) — the archive session creates $SD/changes/archive with mkdir and would be denied; add Bash(mkdir:*) to allowed_tools in $CONFIG_FILE"

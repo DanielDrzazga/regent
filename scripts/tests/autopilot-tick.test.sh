@@ -393,6 +393,7 @@ expect_has "PICK 3 spec-review est=0.00"
 name="spec-review: push, a draft PR titled Draft: <title> with the summary and the assumptions, labels"
 expect_has "OUTCOME spec-review spec-review"
 expect_eq "$(labels_of 3)" "priority:high,regent,regent-spec-review"
+awk -F '\t' '$1 == "approve" && $2 == "3" && $5 == "the Draft proposal is ready for review" { f = 1 } END { exit !f }' "$H"/proj-*/human.tsv && ok || bad "no approve row right after the spec-review park: $(cat "$H"/proj-*/human.tsv 2>&1)"
 expect_eq "$(jq -r '.mrs[0] | "\(.title)|\(.draft)|\(.source)|\(.target)"' "$STATE")" "Draft: Older high|true|regent/3-older-high|master"
 jq -r '.mrs[0].body' "$STATE" | grep -q 'A ping endpoint that answers pong' && ok || bad "summary not in the PR"
 jq -r '.mrs[0].body' "$STATE" | grep -q '\*\*route name\*\* — /ping — rejected: /health' && ok || bad "assumption not in the PR"
@@ -1411,11 +1412,23 @@ expect_eq "$(awk -F '\t' 'NR > 1 { print $1 ":" $2 }' "$(HF)" | sort | tr '\n' '
 expect_eq "$(hrow blocked 1 | cut -f5)" "blocked by 9"
 person_label 9 -regent-needs-human
 
-sed -i "s/^schedule.window = .*/schedule.window = 03:00-04:00/" "$P/ai/autopilot.conf"
+sed -i.bak "s/^schedule.window = .*/schedule.window = 03:00-04:00/" "$P/ai/autopilot.conf"; rm -f "$P/ai/autopilot.conf.bak"
 tick
 expect_code 11
 expect_has "outside the window"
 [ -z "$(hrow needs-human 9)" ] && ok || bad "outside the window the list was not read for human.tsv"
+
+name="human.tsv: outside the window a new opted-in issue (no Regent state, no row) ends the idle state"
+fresh github
+issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked"
+tick
+expect_code 10
+expect_eq "$(hhead | cut -f5)" "1"
+issue 2 alice regent 2026-11-11T10:00:00Z "A new one"
+sed -i.bak "s/^schedule.window = .*/schedule.window = 03:00-04:00/" "$P/ai/autopilot.conf"; rm -f "$P/ai/autopilot.conf.bak"
+tick
+expect_code 11
+expect_eq "$(hhead | cut -f5)" "0"
 
 name="human.tsv: not written in shadow mode"
 fresh github "mode = shadow"

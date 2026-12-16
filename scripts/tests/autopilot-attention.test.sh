@@ -260,7 +260,67 @@ reset
 run 'ATTN_WRITE=1; attn_archive_mr 7-add-ping https://git.invalid/acme/app/pull/12
   printf "1\talice\tregent,regent-needs-human\t2026-11-10T10:00:00Z\tAsk\t2026-11-10T10:00:00Z\t\n" > "$TICK_TMP/list.queue"
   attn_list "$(cat "$TICK_TMP/list.queue")"; ATTN_LISTED=1; TICK_KEY=-; attn_end 10'
-grep -q "^archive-review${TAB}7-add-ping${TAB}" "$HF" && ok || bad "row lost: $(cat "$HF")"
 grep -q "^needs-human${TAB}1${TAB}" "$HF" && ok || bad "issue row lost: $(cat "$HF")"
+grep -q "^archive-review${TAB}7-add-ping${TAB}" "$HF" && ok || bad "row lost: $(cat "$HF")"
+
+# ------------------------------------------------------------------ git fixture: archive MRs, parked lines
+# origin.git with master; a project clone $P (already the cwd of run); the base holds ai/changes/c1 and ai/specs/demo.md
+G="$T/git"; rm -rf "$G"; mkdir -p "$G"
+git init -q --bare "$G/origin.git" 2>/dev/null
+git clone -q "$G/origin.git" "$G/seed" 2>/dev/null
+( cd "$G/seed" && git config user.email t@t && git config user.name t && git checkout -q -b master 2>/dev/null
+  mkdir -p ai/changes/c1 ai/changes/c2 ai/specs && echo p > ai/changes/c1/proposal.md && echo p > ai/changes/c2/proposal.md && echo base > ai/specs/demo.md
+  git add -A && git commit -q -m base && git push -q origin master 2>/dev/null )
+# the archive branch of c1: adds a block to demo.md; c2's: adds another at the same place (add/add after c1 is merged)
+( cd "$G/seed" && git checkout -q -b regent/c1-archive master && echo "c1 block" >> ai/specs/demo.md && git commit -qam c1 && git push -q origin regent/c1-archive 2>/dev/null
+  git checkout -q -b regent/c2-archive master && echo "c2 block" >> ai/specs/demo.md && git commit -qam c2 && git push -q origin regent/c2-archive 2>/dev/null
+  git checkout -q master && git merge -q --no-edit regent/c1-archive 2>/dev/null && git push -q origin master 2>/dev/null )
+rm -rf "$P/.git"; ( cd "$P" && git init -q . && git remote add origin "$G/origin.git" && git fetch -q origin 2>/dev/null && git remote set-head origin master >/dev/null 2>&1 )
+mkrows() { printf '#regent-human\t1\t1\t1\t1\n'; for k in "$@"; do printf 'archive-review\t%s\tarchive\t5\tthe archive MR is open\treview and merge the archive MR\thttps://git.invalid/%s\tdocs: archive %s\n' "$k" "$k" "$k"; done; }
+
+name="archive MR that conflicts with the base (add/add on the spec): archive-conflict, counted, to-do names the branch and the file"
+reset
+mkrows c2 > "$HF"
+run 'ATTN_WRITE=1; ATTN_LISTED=1; TICK_KEY=-; attn_end 10'
+grep -q "^archive-conflict${TAB}c2${TAB}archive${TAB}5${TAB}the archive MR conflicts with master${TAB}merge origin/master into regent/c2-archive and push (add/add on ai/specs/demo.md" "$HF" && ok || bad "no conflict row: $(cat "$HF")"
+run "attn_items $PD"; expect_has "archive-conflict${TAB}c2"
+
+name="archive MR already merged into the base (an ancestor), or a branch that merges clean: stays archive-review"
+reset
+mkrows c1 > "$HF"
+run 'ATTN_WRITE=1; ATTN_LISTED=1; TICK_KEY=-; attn_end 10'
+grep -q "^archive-review${TAB}c1${TAB}" "$HF" && ok || bad "row changed: $(cat "$HF")"
+
+name="an archive-conflict row whose conflict is gone turns back into archive-review"
+reset
+printf '#regent-human\t1\t1\t1\t1\narchive-conflict\tc1\tarchive\t5\tthe archive MR conflicts with master\tmerge it\thttps://git.invalid/c1\tdocs: archive c1\n' > "$HF"
+run 'ATTN_WRITE=1; ATTN_LISTED=1; TICK_KEY=-; attn_end 10'
+grep -q "^archive-review${TAB}c1${TAB}archive${TAB}5${TAB}the archive MR is open${TAB}review and merge the archive MR" "$HF" && ok || bad "not turned back: $(cat "$HF")"
+
+name="an archive MR closed without merging (its branch gone from origin after a pruning fetch): the row goes"
+reset
+( cd "$G/seed" && git push -q origin --delete regent/c2-archive 2>/dev/null ); ( cd "$P" && git fetch -q --prune origin 2>/dev/null )
+mkrows c2 > "$HF"
+run 'ATTN_WRITE=1; ATTN_LISTED=1; TICK_KEY=-; attn_end 10'
+grep -q "^archive-" "$HF" && bad "the row stays: $(cat "$HF")" || ok
+
+name="archive.parked: a line whose change is gone from the base (archived by hand) is dropped by a live tick, the others stay"
+reset
+( cd "$G/seed" && git rm -q -r ai/changes/c1 && git commit -qm "archive c1" && git push -q origin master 2>/dev/null ); ( cd "$P" && git fetch -q --prune origin 2>/dev/null )
+printf 'c1\t60\tfailed\tbroke\t1\nc2\t70\tfailed\tbroke too\t2\n' > "$PD/archive.parked"
+run 'ATTN_WRITE=1; ATTN_LISTED=1; TICK_KEY=-; attn_end 10'
+grep -q '^c1' "$PD/archive.parked" && bad "c1 stays: $(cat "$PD/archive.parked")" || ok
+grep -q '^c2' "$PD/archive.parked" && ok || bad "c2 lost: $(cat "$PD/archive.parked")"
+name="archive.parked: a dry run (no live tick) keeps every line"
+printf 'c1\t60\tfailed\tbroke\t1\n' > "$PD/archive.parked"
+run 'attn_end 10'
+grep -q '^c1' "$PD/archive.parked" && ok || bad "a dry run dropped a line"
+
+name="_sync_fetch prunes: a branch deleted on origin (a closed archive MR) leaves refs/remotes"
+grep -q 'git fetch -q --prune origin' "$HERE/../autopilot/select.sh" && ok || bad "_sync_fetch fetches without --prune"
+name="_doctor_tools-style list match and label loops tolerate spaces and globs"
+reset
+run 'ATTN_WRITE=1; PICK_LABELS="regent-why:rule,*,regent"; attn_prepare needs-human question /dev/null x; printf "%s" "$ATTN_WHY"'
+expect_eq "$out" "+regent-why:question -regent-why:rule"
 echo "autopilot-attention.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

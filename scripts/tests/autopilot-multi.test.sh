@@ -467,6 +467,8 @@ expect_code 0
 expect_has "PICK 1 propose est=4.00 remaining=100.00 size=M type=feature autonomy=mr max_size=M expire=step"
 expect_has "CANDIDATE"
 [ -e "$H/expire.used" ] && bad "a prepare half wrote the marker" || ok
+name="… the prepare half leaves a human.tsv with idle = 0 (a candidate was found)"
+awk -F '\t' 'NR == 1 { exit !($5 == "0") }' "$H"/alpha-*/human.tsv && ok || bad "no human.tsv with idle 0 after the prepare half: $(cat "$H"/alpha-*/human.tsv 2>&1)"
 name="… the winner's run half writes one marker; one step in all"
 all
 expect_code 0
