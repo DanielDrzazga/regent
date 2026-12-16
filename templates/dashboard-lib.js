@@ -1320,8 +1320,8 @@ function autopilotPhase(ap, now) {
 // What waits for a person (data.js autopilot.human, from human.tsv and archive.parked — scripts/autopilot/attention.sh):
 // { at, qat, idle, items, wait, blocked, review, count } — items of a kind that waits for a person (HUMAN_WAIT) are
 // counted; blocked and review are informational. null without the snapshot.
-const HUMAN_WAIT = ["needs-human", "failed", "approve", "blocked-unknown", "archive"];
-const HUMAN_KINDS = { "needs-human": "needs you", failed: "failed", approve: "Draft to approve", "blocked-unknown": "blocked: unknown", archive: "archive parked", blocked: "blocked", review: "in review", "archive-review": "archive MR in review" };
+const HUMAN_WAIT = ["needs-human", "failed", "approve", "blocked-unknown", "archive", "archive-conflict"];
+const HUMAN_KINDS = { "needs-human": "needs you", failed: "failed", approve: "Draft to approve", "blocked-unknown": "blocked: unknown", archive: "archive parked", blocked: "blocked", review: "in review", "archive-review": "archive MR in review", "archive-conflict": "archive MR conflicts" };
 function autopilotHuman(ap) {
   const h = ap && ap.human;
   if (!h || !Array.isArray(h.items)) return null;
@@ -1402,7 +1402,7 @@ function autopilotOn(name, ap) {
 // The block of the strip with what waits for a person: a row per counted item (its kind, the issue — a link only for an
 // https address —, the title, why, what to do, since when) and, folded, the informational ones (blocked, in review).
 // Everything through esc(); the folded part stays open as the page left it (open).
-function autopilotYou(hu, now, off, open) {
+function autopilotYou(hu, now, off, open, dim) {
   const known = (k) => (HUMAN_KINDS[k] ? k : "other");
   const row = (i, todo) => {
     const key = /^https:\/\//.test(i.url || "") ? `<a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${esc(i.key)}</a>` : `<code>${esc(i.key)}</code>`;
@@ -1412,7 +1412,8 @@ function autopilotYou(hu, now, off, open) {
       (i.since ? `<time>${esc(autopilotWhen(i.since, now, off))}</time>` : "") + "</li>";
   };
   const rest = hu.blocked.concat(hu.review);
-  return `<div class="ap-you"><h3>Waiting for you<span>${hu.count ? plural2(hu.count, "issue") : "nothing"}</span></h3>` +
+  const age = hu.qat || hu.at;
+  return `<div class="ap-you${dim ? " dim" : ""}"><h3>Waiting for you<span>${hu.count ? hu.count + (hu.count === 1 ? " item" : " items") : "nothing"}${age ? " · as of " + esc(autopilotWhen(age, now, off)) : ""}</span></h3>` +
     (hu.count ? `<ul>${hu.wait.map(i => row(i, true)).join("")}</ul>` : "") +
     (rest.length ? `<details${open ? " open" : ""} data-apyou><summary>Not waiting for you: ${[hu.blocked.length ? hu.blocked.length + " blocked" : "", hu.review.length ? hu.review.length + " in review" : ""].filter(Boolean).join(", ")}</summary>` +
       `<ul>${rest.map(i => row(i, false)).join("")}</ul></details>` : "") + "</div>";
@@ -1462,7 +1463,7 @@ function autopilotStrip(ap, now, logOpen, off, youOpen) {
     `<p class="tk">${last ? esc(last.tick.text) : "No tick of this project in ticks.log yet"}</p>` +
     (t.length ? `<details${logOpen ? " open" : ""} data-aplog><summary>${t.length === 1 ? "The ticks.log line" : `Last ${t.length} ticks.log lines`}</summary><ol class="ap-log">` +
       t.slice().reverse().map(([at, line]) => `<li><time>${esc(at.slice(11, 16))}</time><span>${esc(line)}</span></li>`).join("") + "</ol></details>" : "") + "</div>";
-  const hu = autopilotHuman(ap), you = hu && (hu.count || hu.blocked.length || hu.review.length) ? autopilotYou(hu, now, off, youOpen) : "";
+  const hu = autopilotHuman(ap), you = hu && (hu.count || hu.blocked.length || hu.review.length) ? autopilotYou(hu, now, off, youOpen, st.kind === "stop" || ap.mode === "shadow") : "";
   const sh = ap.shadow;
   let plan = "";
   if (sh) {

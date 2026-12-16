@@ -1636,3 +1636,19 @@ test("boardOlder, olderNote: a banner for 24 hours after an older plugin rebuilt
   const h = lib.olderNote({ older: AP_NOW - 100, writer: "2.3.0<i>" }, AP_NOW, 0);
   assert.ok(h.includes("notice older") && h.includes("2.3.0&lt;i&gt;") && !h.includes("<i>"));
 });
+test("autopilotYou: a neutral count word, the age of the snapshot, dimmed when stopped or in shadow; archive-conflict counts and waits", () => {
+  const rows = [HROW("archive-conflict", "c1"), HROW("needs-human", "2")];
+  const hu = lib.autopilotHuman(apData({ human: HU(rows, { qat: AP_NOW - 7200 }) }));
+  assert.equal(hu.count, 2);
+  let h = lib.autopilotYou(hu, AP_NOW, 0, false, false);
+  assert.ok(h.includes("2 items · as of ") && !h.includes("issue"));
+  assert.ok(h.includes("archive MR conflicts") && !h.includes('class="ap-you dim"'));
+  assert.ok(lib.autopilotYou(hu, AP_NOW, 0, false, true).includes('class="ap-you dim"'));
+  h = lib.autopilotStrip(apData({ enabled: false, human: HU(rows) }), AP_NOW, false, 0);
+  assert.ok(h.includes('class="ap-you dim"'));
+  h = lib.autopilotStrip(apData({ mode: "shadow", human: HU(rows) }), AP_NOW, false, 0);
+  assert.ok(h.includes('class="ap-you dim"'));
+  h = lib.autopilotStrip(apData({ human: HU(rows) }), AP_NOW, false, 0);
+  assert.ok(h.includes('class="ap-you"'));
+  assert.equal(lib.autopilotState(apData({ human: HU([HROW("archive-conflict", "c1")]) }), AP_NOW, 0).label, "Waiting for you · 1");
+});
