@@ -425,10 +425,11 @@ object carries its path (`"conf"`) and the strip names it.
   starts today.
 - **Waiting for you · N** (the *human* state, a filled node) — after *Stopped* and before the window: the last live
   tick found nothing else to run (`idle`) and `human.tsv` ([autopilot.md](autopilot.md#what-waits-for-you)) holds N
-  items that wait for a person (`needs-human`, `failed`, a Draft proposal to approve, a `Blocked by` line that names
+  items that wait for a person (`needs-human`, `failed`, a Draft proposal to approve, an archive MR that conflicts with the base, a `Blocked by` line that names
   nothing, a parked archive). Not in shadow mode. In every other state the detail adds *· N waiting for you*. Below the
   strip a block lists the items — kind, the issue (a link only for an `https` address), title, why, what to do, since
-  when — and, folded, the informational ones: *blocked* by another issue and *in review* (an open MR, an open archive
+  when — headed with the age of the snapshot (*as of …*, the last queue a tick read; dimmed while the strip says *Stopped* or
+  the mode is shadow) and, folded, the informational ones: *blocked* by another issue and *in review* (an open MR, an open archive
   MR); the fold stays as it was left when the page refreshes.
 - **The `autopilot` tag** after the name of a card — and of a change on another branch, where autopilot's worktrees
   show — that autopilot works on: a worktree `<project>-<checksum>/wt/<change>` of this machine, or a change name that
@@ -452,6 +453,8 @@ and the board's path and exits 0, `--watch` skips each round. `--force` builds a
 `.writer`. `data.js` carries `"writer"` (the version); when an older version rebuilds a board that already has a
 `.writer`, the next build of the newer version marks `data.js` with `"older"` and the page shows *An older Regent
 version writes this board* for 24 hours (a plain upgrade from before 2.3.0 shows nothing).
+A `.writer` that no build has touched for more than 60 minutes is ignored: every build of a version stamps it (its
+time moves), so a newer plugin root that still exists on disk but is no longer used does not block this version for good.
 
 ## Columns
 

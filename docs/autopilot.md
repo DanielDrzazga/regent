@@ -208,6 +208,24 @@ did not know (parked on another host, or by a person) takes its reason from the 
 person removes `regent-needs-human`, the next tick removes the stale category label (one call, only then); `/regent
 retry`, `/regent abandon` and a split remove it with the other labels.
 
+More about the rows:
+
+- `approve` is written the moment the runner opens the Draft MR (`autonomy = spec`), so the board shows it at once and
+  it [notifies](#notifications) like any park.
+- `archive-conflict` (counted) replaces an `archive-review` row when the open archive MR no longer merges into the base
+  — typically two archive MRs of one new domain, whose second adds `<SDD>/specs/<domain>.md` again (add/add). A tick
+  checks it from the refs of the last fetch with `git merge-tree --write-tree` (git 2.38 or newer; an older git cannot
+  say, the row stays `archive-review`). The to-do: merge `origin/<base>` into the archive branch and push (keep both
+  blocks), or close the MR; once it merges clean the row turns back. No notification: it is not a park of the runner.
+- The fetch behind all of this is `git fetch --prune origin` (once per tick, the archive check once per hour), so an
+  archive branch deleted on the remote — a closed MR — leaves the board within the hour.
+- A line of `archive.parked` goes when its change is gone from `<SDD directory>/changes/` on the base (a person
+  archived it by hand); the check uses the refs of the last fetch, in a live tick only.
+- When the hourly check first queues a merged change, the runner takes `regent-review` off its (closed) issue — GitHub
+  and GitLab, where the issue key starts the change name — best effort, one call.
+- A tick that ends outside `schedule.window` refreshes the rows from the list the gate read; an opted-in issue with
+  no Regent label that no row knows ends the `idle` state (the next window has work).
+
 ### Type and priority
 
 The change type ([per issue](#per-issue)) and the queue's priority ([tick](#tick)) are not the runner's state, so they
