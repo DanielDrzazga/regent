@@ -756,7 +756,7 @@ issue 5 alice regent 2026-11-10T10:00:00Z "Outage" incident
 issue 6 alice regent,priority:high 2026-11-10T11:00:00Z "Add ping" issue
 out=$(cd "$P" && env PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_LIMITS_FILE="$S/limits.json" \
   REGENT_AUTOPILOT_ENV="$T/none.env" REGENT_AUTOPILOT_NOW="$NOW" REGENT_TRACKER_TOKEN=tok-SECRET FAKE_STATE="$STATE" \
-  FAKE_LOG="$LOG" "$BASH" "$AP" status 2>&1)
+  FAKE_LOG="$LOG" "$BASH" "$AP" status --tracker 2>&1)
 expect_has "issue 6: type=feature autonomy=spec max_size=M — Add ping"
 expect_has "issue 5: type=bugfix autonomy=spec max_size=M — Outage"
 expect_has "runnable issues: 2 (0 skipped, 0 of a foreign author)"
@@ -803,7 +803,7 @@ issue 1 alice regent,bug,regent-spec 2026-11-10T10:00:00Z "Fix login"
 issue 2 alice regent 2026-11-10T11:00:00Z "Add ping"
 issue 3 alice regent,refactor 2026-11-10T12:00:00Z "Tidy up"
 out=$(cd "$P" && env PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_AUTOPILOT_ENV="$T/none.env" REGENT_AUTOPILOT_NOW="$NOW" \
-  REGENT_TRACKER_TOKEN=tok-SECRET FAKE_STATE="$STATE" FAKE_LOG="$LOG" "$BASH" "$AP" status 2>&1)
+  REGENT_TRACKER_TOKEN=tok-SECRET FAKE_STATE="$STATE" FAKE_LOG="$LOG" "$BASH" "$AP" status --tracker 2>&1)
 code=$?
 expect_code 0
 expect_has "issue 1: type=bugfix autonomy=spec max_size=S — Fix login"
@@ -1422,6 +1422,86 @@ fresh github "mode = shadow"
 issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked"
 tick
 [ -z "$(HF)" ] && ok || bad "human.tsv written in shadow mode"
+
+# ================================================================== the notification of a new park (notify.sh)
+# nlog: what the command was called with — one line per call, its five arguments: key, step, kind, reason, url
+NSC='result success 0.3 "Challenge done.
+
+## NEEDS HUMAN
+1. Who may ping? — recommended: everyone
+
+AUTOPILOT: NEEDS HUMAN"'
+ncmd() { printf 'printf "%%s|%%s|%%s|%%s|%%s\\n" "$@" >> %s/notify.log' "$S"; }
+nlog() { cat "$S/notify.log" 2>/dev/null; }
+ncount() { printf '%s' "$(nlog | wc -l | tr -d ' ')"; }
+
+name="notify: a park runs notify.command once (key, step, kind, reason, url as arguments) and logs NOTIFY … ok"
+fresh github
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario nh "$NSC"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_code 3
+expect_has "OUTCOME needs-human propose"
+expect_eq "$(nlog)" "1|propose|needs-human|Who may ping? — recommended: everyone|https://github.com/acme/app/issues/1"
+expect_eq "$(grep -c ' NOTIFY 1 needs-human ok$' "$H/ticks.log")" 1
+expect_not "WARN  notify.command"
+
+name="notify: the next tick finds the issue still parked — no second notification"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_code 10
+expect_eq "$(ncount)" 1
+expect_eq "$(grep -c ' NOTIFY ' "$H/ticks.log")" 1
+
+name="notify: the label removed, the issue parks again — it notifies again"
+person_comment 1 alice "Everyone may ping."
+person_label 1 -regent-needs-human
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_code 3
+expect_eq "$(labels_of 1)" "regent,regent-needs-human,regent-why:question"
+expect_eq "$(ncount)" 2
+expect_eq "$(grep -c ' NOTIFY 1 needs-human ok$' "$H/ticks.log")" 2
+
+name="notify: a park first seen in the tracker's list (another host, a person) is not announced"
+fresh github
+issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked elsewhere"
+issue 2 alice regent,regent-failed 2026-11-10T10:00:00Z "Failed elsewhere"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_code 10
+expect_eq "$(ncount)" 0
+expect_eq "$(cat "$H/ticks.log" 2>/dev/null | grep -c ' NOTIFY ')" 0
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_eq "$(ncount)" 0
+
+name="notify: a failing command is a WARN and a log line; the park and the exit code stand"
+fresh github
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario nh "$NSC"
+tick REGENT_NOTIFY_COMMAND="exit 4"
+expect_code 3
+expect_has "WARN  notify.command failed for 1 (exit 4)"
+expect_has "OUTCOME needs-human propose"
+expect_eq "$(grep -c ' NOTIFY 1 needs-human failed exit=4$' "$H/ticks.log")" 1
+expect_eq "$(labels_of 1)" "regent,regent-needs-human,regent-why:question"
+
+name="notify: notify.command of the conf works the same; the environment's REGENT_NOTIFY_COMMAND wins over it"
+fresh github "notify.command = exit 9"
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario nh "$NSC"
+tick
+expect_has "WARN  notify.command failed for 1 (exit 9)"
+fresh github "notify.command = exit 9"
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario nh "$NSC"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_eq "$(ncount)" 1
+expect_not "WARN  notify.command"
+
+name="notify: shadow mode — no notification"
+fresh github "mode = shadow"
+issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_eq "$(ncount)" 0
+expect_eq "$(cat "$H/ticks.log" 2>/dev/null | grep -c ' NOTIFY ')" 0
 
 echo "autopilot-tick.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

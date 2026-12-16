@@ -220,6 +220,40 @@ run; expect_code 0
 data_not '"human"'
 rm -f "$pd/human.tsv"
 
+name="status's state line and the strip's label are one rule: three homes (idle with something waiting; working with a count; the window open with things in review)"
+if command -v node >/dev/null 2>&1; then
+  AP="$HERE/../autopilot.sh"
+  # cross <now> <label>: the build of this home read by autopilotState, against the state line of `status`
+  cross() {
+    local at=$1 want=$2 n s
+    NOW=$at; run; expect_code 0
+    s=$(cd "$P" && env HOME="$T/home" PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_LIMITS_FILE="$LF" REGENT_AUTOPILOT_ENV="$T/autopilot.env" \
+      REGENT_AUTOPILOT_NOW="$at" "$BASH" "$AP" status 2>&1 | sed -n 's/^state: //p')
+    n=$(node -e '
+      const lib = require(process.argv[1]); let d;
+      global.window = { regentActive: 1, regentBoard: (x) => { d = x; } }; global.location = {};
+      require(process.argv[2]);
+      const st = lib.autopilotState(d.autopilot, +process.argv[3], 0);
+      console.log(st.label + " — " + st.detail);' "$LIB" "$O/data.js" "$at" 2>&1)
+    out="board: $n
+status: $s"
+    [ "$n" = "$s" ] && ok || bad "the board and status disagree"
+    case "$s" in "$want"*) ok ;; *) bad "state '$s' does not start with '$want'" ;; esac
+  }
+  NOW0=$NOW
+  printf '#regent-human\t1\t%s\t%s\t1\nneeds-human\t7\tapply\t1795000000\tWhy\tanswer it\thttps://git.invalid/acme/app/issues/7\tSeven\n' "$NOW0" "$NOW0" > "$pd/human.tsv"
+  rm -f "$pd/archive.parked"
+  cross "$NOW0" "Waiting for you · 1 — nothing else to run"
+  printf '#regent-human\t1\t%s\t%s\t0\nneeds-human\t7\tapply\t1795000000\tWhy\tanswer it\thttps://git.invalid/acme/app/issues/7\tSeven\n' "$NOW0" "$NOW0" > "$pd/human.tsv"
+  cross "$((NOW0 + 39600))" "Working — one step per tick while the window is open · 1 waiting for you"
+  printf '#regent-human\t1\t%s\t%s\t1\nneeds-human\t7\tapply\t1795000000\tWhy\tanswer it\t-\tSeven\nfailed\t8\tverify\t1795000100\tboom\tretry\t-\tEight\nreview\t4\t-\t1795000200\t-\treview\t-\tPing\n' "$NOW0" "$NOW0" > "$pd/human.tsv"
+  cross "$((NOW0 + 39600))" "Waiting for you · 2 — nothing else to run · 1 in review"
+  rm -f "$pd/human.tsv"
+  NOW=$NOW0
+else
+  echo "SKIP  the cross-check of status and the strip — Node not found"; ok
+fi
+
 name="a snapshot (--export) carries no autopilot"
 out=$(cd "$P" && env HOME="$T/home" PATH="$T/bin:$PATH" REGENT_TRANSCRIPTS="$T/no-transcripts" REGENT_AUTOPILOT_HOME="$H" \
   REGENT_LIMITS_FILE="$LF" REGENT_AUTOPILOT_NOW="$NOW" "$BASH" "$DASH" --out "$O" --export "$T/snap.html" 2>&1); code=$?

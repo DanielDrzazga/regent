@@ -568,7 +568,7 @@ expect_has "## Regent autopilot · alpha · window"
 expect_has "## Regent autopilot · beta · window"
 
 name="tick, status, report keep working in a project without --all"
-ap "$S/alpha" status
+ap "$S/alpha" status --tracker
 expect_code 0
 expect_has "issue 1: type=feature"
 
@@ -610,7 +610,7 @@ expect_eq "$(tokens_of alpha)" tok-alpha
 expect_eq "$(tokens_of beta)" tok-beta
 name="… a project without its own file takes the global token"
 rm -f "$S/autopilot.d/beta.env"; : > "$S/curl.log"
-apf "$S/beta" status
+apf "$S/beta" status --tracker
 expect_eq "$(tokens_of beta)" tok-global
 
 # ================================================================== a project with its own SDD directory
