@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # usage.sh — Claude Code usage of SDD changes, measured from the session transcripts (read-only for the project).
 #
-# Reads <transcripts>/<session>.jsonl and <session>/subagents/*.jsonl (+ *.meta.json for the agent type).
+# Reads <transcripts>/<session>.jsonl and <session>/subagents/*.jsonl (+ *.meta.json for the agent type) of every
+# transcript directory of the project: its own, that of each live git worktree (exactly), and each one named after
+# an autopilot worktree, <AP>/<project>-<cksum of the root>/wt/<name> (AP: REGENT_AUTOPILOT_HOME) — see trx_dirs.
 # A /regent:<command> starts a run; the run belongs to the change its arguments name — or, when they name
 # none (/regent:bugfix <description>), to the change directory its Write/Edit/Bash calls touched most — and
 # the session's prompts after it belong to the same run until the next /regent: command. Calls are deduplicated by
@@ -25,8 +27,10 @@
 #                               parsed by an older version and its transcript is gone, so it cannot be counted)
 #   usage.sh --opt-in         prints 1 when usage.md is opted in (REGENT_USAGE_MD, else the usage_md plugin option), else 0
 # Options: --cache DIR (parsed sessions; default: the board's usage-cache, ~/.cache/regent/boards/<project>-<sum>/)
-# — only what was appended to a transcript since the last run is parsed; a parsed session stays after Claude Code deletes it.
-# Environment: REGENT_TRANSCRIPTS — the transcript directory (default: Claude Code's directory of this project).
+# — only what was appended to a transcript since the last run is parsed (a stamp per directory); a parsed session stays
+# after Claude Code deletes it. One session id in several directories is one session: the newer file.
+# Environment: REGENT_TRANSCRIPTS — one transcript directory, exactly: no worktree discovery (default: those above);
+# CLAUDE_CONFIG_DIR, REGENT_AUTOPILOT_HOME — where the transcripts and the autopilot worktrees are.
 # Exit code: 0 = OK, 2 = wrong usage, 3 = no run of <change> in the transcripts.
 
 set -u
@@ -55,7 +59,7 @@ if [ "${fetch:-1}" != 0 ] && [ -s "$FETCHED" ] && grep -q '^claude-' "$FETCHED" 
   [ -n "$a" ] && ! [[ "$a" < "$b" ]] && PRICES=$FETCHED
 fi
 
-usage() { sed -n '2,30p' "$0" | sed -E 's/^# ?//'; exit 2; }
+usage() { sed -n '2,34p' "$0" | sed -E 's/^# ?//'; exit 2; }
 
 change=""
 mode=md
@@ -85,10 +89,64 @@ mkdir -p "$cache" 2>/dev/null || { echo "ERROR cannot create $cache"; exit 2; }
 
 # Claude Code names a project's transcript directory after its path, every non-alphanumeric character a "-"
 # (on Windows the path is C:\... — `pwd -W` in Git Bash): proj_key in lib/regent-options.sh.
-TRX=${REGENT_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(proj_key)}
+# TRXS: the transcript directories, one per line, as many as exist — the project's own (OWN); that of every live
+# git worktree (exactly, so a project "app-2" is not "app"); and every directory of <config>/projects/ named
+# after a directory of the autopilot (scripts/autopilot.sh): <AP>/<project>-<cksum of the root>/wt/<worktree>,
+# the prefix up to the worktree name includes the cksum, so another project's never matches. A worktree's name
+# gives APNAMES, the change names of worktrees that are gone ("-archive-" and "-triage" sessions included).
+# REGENT_TRANSCRIPTS is one directory, exactly: no discovery.
+slug_of() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
+trx_dirs() {
+  OWN=${REGENT_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(proj_key)}
+  TRXS=""; APNAMES=""; WTS=""; ROOTS=""
+  seen="|"
+  trx_add() { [ -d "$1" ] || return 0; case "$seen" in *"|$1|"*) ;; *) seen="$seen$1|"; TRXS="$TRXS$1
+" ;; esac; }
+  trx_add "$OWN"
+  [ -z "${REGENT_TRANSCRIPTS:-}" ] || return 0
+  base=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects
+  WTS=$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  root=$(printf '%s\n' "$WTS" | head -n 1)
+  [ -n "$root" ] && [ -d "$root" ] || root=$(pwd)
+  # the root as the runner saw it (`pwd`, logical) and as Claude Code does (physical)
+  rp=$(cd "$root" && pwd -P)
+  ROOTS=$(cd "$root" && { pwd; pwd -P; pwd -W 2>/dev/null; })
+  [ "$(pwd -P)" = "$rp" ] && ROOTS=$(printf '%s\n%s\n' "$ROOTS" "$(pwd)")
+  while IFS= read -r w; do [ -n "$w" ] && trx_add "$base/$(slug_of "$w")"; done <<EOF_WTS
+$WTS
+EOF_WTS
+  ap=${REGENT_AUTOPILOT_HOME:-${HOME:-/tmp}/.cache/regent/autopilot}
+  aps=$(printf '%s\n' "$ap"; cd "$ap" 2>/dev/null && { pwd -P; pwd -W 2>/dev/null; })
+  prefixes="|"; projdirs=$(ls "$base" 2>/dev/null)
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    sum=$(printf '%s\n' "$r" | cksum | cut -d' ' -f1)
+    while IFS= read -r a; do
+      [ -n "$a" ] || continue
+      p=$(slug_of "$a/${r##*/}-$sum/wt/")
+      case "$prefixes" in *"|$p|"*) continue ;; esac
+      prefixes="$prefixes$p|"
+      for n in $projdirs; do
+        case "$n" in
+          "$p"?*)
+            trx_add "$base/$n"
+            n=${n#"$p"}; n=${n#-archive-}
+            case "$n" in -*|"") ;; *) APNAMES="$APNAMES$n
+" ;; esac ;;
+        esac
+      done
+    done <<EOF_APS
+$aps
+EOF_APS
+  done <<EOF_ROOTS
+$ROOTS
+EOF_ROOTS
+}
+trx_dirs
 # The Regent version each session started with, recorded by the SessionStart hook run-version.sh under the same
 # key — the fallback when the skill's path holds no version (a directory marketplace, --plugin-dir, a sha cache).
-VERS=${HOME:-/tmp}/.cache/regent/versions/${TRX##*/}
+# Per directory: the S record of a session names it; this is the project's own.
+VERS=${HOME:-/tmp}/.cache/regent/versions/${OWN##*/}
 
 # --- parse: sessions changed since the last run → $cache/<session>.tsv ----------------------------------
 # S run command args regent session start end active prompts last-agent | M run model effort agent calls in cw5m cw1h cr out agent-runs
@@ -103,7 +161,7 @@ VERS=${HOME:-/tmp}/.cache/regent/versions/${TRX##*/}
 # shorter than its offset, does not hold the remembered end of the last parsed line at that offset (replaced),
 # or is gone. A last line without its newline is still being written: it is left for the next parse.
 #
-# Input: the sessions to parse, tab-separated — "S session", then per file "F rel size path" (rel: empty for
+# Input: the sessions to parse, tab-separated — "S session versions-dir", then per file "F rel size path" (rel: empty for
 # the session's own transcript, which comes first, else the subagent's file name; size from one wc -c).
 PARSE_AWK='
 function val(l, k,   n) {
@@ -272,8 +330,8 @@ function readf(i,   path, size, off, cmd, l, g, pos, r, last, upto, tailed) {
 function hver(r,   f, l, a, i, v) {
   if (hsess != sess) {
     hsess = sess; hn = 0; split("", ht); split("", hv)
-    if (ENVIRON["VERS"] != "") {
-      f = ENVIRON["VERS"] "/" sess
+    if ((svers != "" ? svers : ENVIRON["VERS"]) != "") {
+      f = (svers != "" ? svers : ENVIRON["VERS"]) "/" sess
       while ((getline l < f) > 0) if (l ~ /^[0-9]+\t[0-9A-Za-z.+-]+$/) { split(l, a, "\t"); ht[++hn] = a[1] + 0; hv[hn] = a[2] }
       close(f)
     }
@@ -372,7 +430,7 @@ function session() { if (nf && !attempt(0)) attempt(1) }
 # the version of the state: another one is parsed from the start. 2: no api-request-blob (a state of 1 may list
 # a run twice and count a hand-back as a prompt)
 BEGIN { FS = "\t"; STATE_V = 2 }
-$1 == "S" { if (sess != "") session(); sess = $2; nf = 0; next }
+$1 == "S" { if (sess != "") session(); sess = $2; svers = $3; nf = 0; next }
 $1 == "F" { nf++; frel[nf] = $2; fsize[nf] = $3 + 0; fpath[nf] = $4; next }
 END { if (sess != "") session() }
 '
@@ -383,36 +441,55 @@ END { if (sess != "") session() }
 # 2: agent runs in the M records. 3: every session parsed again from the start (STATE_V 2: api-request-blob).
 CACHE_VERSION=3
 parse_changed() {
-  stamp="$cache/.stamp"
-  [ "$(cat "$cache/.version" 2>/dev/null)" = "$CACHE_VERSION" ] || rm -f "$stamp"
+  if [ "$(cat "$cache/.version" 2>/dev/null)" != "$CACHE_VERSION" ]; then rm -f "$cache/.stamp"; rm -rf "$cache/.stamps"; fi
   touch "$cache/.stamp.new"
   # Arrays, not space-joined strings: the transcript path may hold spaces (HOME=/c/Users/John Smith on Git
   # Bash). Guarded by a count — bash 3.2 with set -u fails on "${a[@]}" of an empty array.
   changed=()
-  # newest first: stop at the first session older than the last parse (one ls instead of a stat per file).
-  # Stop only when the stamp is strictly newer: bash 3.2 (macOS /bin/bash) compares whole seconds, so a
-  # session written in the same second as the last parse counts as changed and is looked at again.
-  for n in $(ls -t "$TRX" 2>/dev/null | grep '\.jsonl$'); do
-    [ -f "$stamp" ] && [ "$stamp" -nt "$TRX/$n" ] && break
-    changed+=("$TRX/$n")
-  done
-  # a running subagent writes only its own file — check the newest one of the latest sessions
-  if [ -f "$stamp" ]; then
-    for n in $(ls -t "$TRX" 2>/dev/null | grep '\.jsonl$' | head -n 5); do
-      d="$TRX/${n%.jsonl}/subagents"
-      [ -d "$d" ] || continue
-      s=$(ls -t "$d" | grep '\.jsonl$' | head -n 1)
-      [ -n "$s" ] && [ ! "$stamp" -nt "$d/$s" ] && changed+=("$TRX/$n")
+  # Per directory, with a stamp of its own — the project's keeps $cache/.stamp, the others $cache/.stamps/<name>:
+  # one stamp for all would stop the listing of an old directory at the first file newer than the last parse.
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    if [ "$dir" = "$OWN" ]; then stamp="$cache/.stamp"; else stamp="$cache/.stamps/${dir##*/}"; fi
+    # newest first: stop at the first session older than the last parse (one ls instead of a stat per file).
+    # Stop only when the stamp is strictly newer: bash 3.2 (macOS /bin/bash) compares whole seconds, so a
+    # session written in the same second as the last parse counts as changed and is looked at again.
+    for n in $(ls -t "$dir" 2>/dev/null | grep '\.jsonl$'); do
+      [ -f "$stamp" ] && [ "$stamp" -nt "$dir/$n" ] && break
+      changed+=("$dir/$n")
     done
-  fi
+    # a running subagent writes only its own file — check the newest one of the latest sessions
+    if [ -f "$stamp" ]; then
+      for n in $(ls -t "$dir" 2>/dev/null | grep '\.jsonl$' | head -n 5); do
+        d="$dir/${n%.jsonl}/subagents"
+        [ -d "$d" ] || continue
+        s=$(ls -t "$d" | grep '\.jsonl$' | head -n 1)
+        [ -n "$s" ] && [ ! "$stamp" -nt "$d/$s" ] && changed+=("$dir/$n")
+      done
+    fi
+  done <<EOF_DIRS
+$TRXS
+EOF_DIRS
   if [ ${#changed[@]} -gt 0 ]; then
     # a session parsed before (its .state) goes on from its offsets; one seen for the first time is parsed
-    # only when it holds a /regent: command
-    mains=(); fresh=(); listed="|"
+    # only when it holds a /regent: command. One session id in several directories is one session: the newer file.
+    uniq=(); listed="|"
     for m in "${changed[@]}"; do
       s=${m##*/}; s=${s%.jsonl}
-      case "$listed" in *"|$s|"*) continue ;; esac
+      case "$listed" in
+        *"|$s|"*)
+          for i in "${!uniq[@]}"; do
+            u=${uniq[$i]}
+            [ "${u##*/}" = "${m##*/}" ] && [ "$m" -nt "$u" ] && uniq[$i]=$m
+          done
+          continue ;;
+      esac
       listed="$listed$s|"
+      uniq+=("$m")
+    done
+    mains=(); fresh=()
+    for m in "${uniq[@]}"; do
+      s=${m##*/}; s=${s%.jsonl}
       if [ -f "$cache/$s.state" ]; then mains+=("$m"); else fresh+=("$m"); fi
     done
     if [ ${#fresh[@]} -gt 0 ]; then
@@ -439,8 +516,12 @@ EOF_MAINS
         [ $i -lt ${#files[@]} ] || break
         # a file that went away since the listing: wc has no line for it — try again on the next run
         [ "$f" = "${files[$i]}" ] || { rm -f "$cache/.stamp.new"; return 0; }
-        [ "${sess[$i]}" = "$last" ] || { last=${sess[$i]}; recs="${recs}S$tab$last
-"; }
+        # the session's S record names the versions directory of its transcript directory
+        if [ "${sess[$i]}" != "$last" ]; then
+          last=${sess[$i]}; vd=${f%/*}
+          recs="${recs}S$tab$last$tab${HOME:-/tmp}/.cache/regent/versions/${vd##*/}
+"
+        fi
         recs="${recs}F$tab${rels[$i]}$tab$size$tab$f
 "
         i=$((i + 1))
@@ -454,7 +535,16 @@ EOF_SIZES
       fi
     fi
   fi
-  mv -f "$cache/.stamp.new" "$stamp"
+  # every directory's stamp is the time this parse began
+  mkdir -p "$cache/.stamps"
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    if [ "$dir" = "$OWN" ]; then stamp="$cache/.stamp"; else stamp="$cache/.stamps/${dir##*/}"; fi
+    touch -r "$cache/.stamp.new" "$stamp"
+  done <<EOF_DIRS
+$TRXS
+EOF_DIRS
+  rm -f "$cache/.stamp.new"
   printf '%s\n' "$CACHE_VERSION" > "$cache/.version"
 }
 
@@ -462,7 +552,7 @@ EOF_SIZES
 # parsers writing one session's state would mix it. The other parse is given 5 s, then the cache is used as
 # it is; the lock of a killed parse expires after 5 minutes.
 parse() {
-  [ -d "$TRX" ] || return 0
+  [ -n "$TRXS" ] || return 0
   lock="$cache/.parse.lock"
   [ -d "$lock" ] && [ -n "$(find "$lock" -maxdepth 0 -mmin +5 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
   tries=0
@@ -478,14 +568,21 @@ parse() {
 }
 
 # --- resolve: runs → changes, cost from the price list ---------------------------------------------------
+# The change names: the directories of this tree, of every live worktree (the change a worktree is working on is
+# not in the root yet) and the names the autopilot's worktree directories carry (a worktree that is gone).
 names() {
-  for d in "$SD"/changes/*/ "$SD"/changes/archive/*/; do
-    [ -d "$d" ] || continue
-    d=${d%/}; n=${d##*/}
-    [ "$d" = "$SD/changes/archive" ] && continue
-    case "$d" in "$SD"/changes/archive/*) case "$n" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-?*) n=${n:11} ;; esac ;; esac
-    printf 'N\t%s\n' "$n"
+  { printf '.\n'; printf '%s\n' "$WTS"; } | while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    for d in "$r/$SD"/changes/*/ "$r/$SD"/changes/archive/*/; do
+      [ -d "$d" ] || continue
+      d=${d%/}; n=${d##*/}
+      [ "$d" = "$r/$SD/changes/archive" ] && continue
+      case "$d" in "$r/$SD"/changes/archive/*) case "$n" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-?*) n=${n:11} ;; esac ;; esac
+      printf 'N\t%s\n' "$n"
+    done
   done
+  printf '%s' "$APNAMES" | while IFS= read -r n; do [ -n "$n" ] && printf 'N\t%s\n' "$n"; done
+  return 0
 }
 
 RESOLVE_AWK='
@@ -604,7 +701,8 @@ if [ "$mode" = tsv ]; then
   exit 0
 fi
 recs=$(resolve "$change")
-printf '%s\n' "$recs" | grep -q '^R' || { echo "INFO  no run of $change in the transcripts ($TRX)" >&2; exit 3; }
+nd=$(printf '%s' "$TRXS" | grep -c .)
+printf '%s\n' "$recs" | grep -q '^R' || { echo "INFO  no run of $change in the transcripts ($nd transcript director$([ "$nd" = 1 ] && echo y || echo ies))" >&2; exit 3; }
 # runs in start order
 { printf '%s\n' "$recs" | grep -v '^R'; printf '%s\n' "$recs" | grep '^R' | sort -t "$(printf '\t')" -k7,7n; } \
   | ONLY="$change" SHARED="$shared" awk "$MD_AWK"
