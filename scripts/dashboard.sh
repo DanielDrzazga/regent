@@ -1235,6 +1235,8 @@ index_update() {
 #   N written five_hour.used resets five_hour_stop seven_day.used resets weekly_stop — the rate-limit snapshot
 #   L time line — a ticks.log line of this project (the last 20)  Y key change step est epoch — shadow state.tsv
 #   Z epoch date window line — a shadow.log line
+#   H at qat idle — human.tsv's header (when the snapshot was written, the last queue, 1 = nothing else to run)
+#   I kind key step since reason todo url title — a row of human.tsv or of archive.parked (attention.sh attn_items)
 AP_LIB="$HERE/autopilot"
 autopilot_part() {
   [ -f "$SD/autopilot.conf" ] && [ -z "$export" ] && [ -f "$AP_LIB/config.sh" ] && [ -f "$AP_LIB/limits.sh" ] || return 0
@@ -1279,6 +1281,12 @@ autopilot_records() {
     END { for (i = (n > 20 ? n - 19 : 1); i <= n; i++) print "L\t" l[i] }' "$AP_HOME/ticks.log"
   [ -f "$sd/state.tsv" ] && sed "s/^/Y$tab/" "$sd/state.tsv"
   [ -f "$sd/shadow.log" ] && sed "s/^/Z$tab/" "$sd/shadow.log"
+  # what waits for a person: the snapshot of the last live tick (attention.sh readers over human.tsv and
+  # archive.parked) — never the tracker
+  if [ -f "$AP_LIB/attention.sh" ] && . "$AP_LIB/attention.sh"; then
+    h=$(attn_header "$pd"); [ -z "$h" ] || printf 'H\t%s\n' "$h"
+    attn_items "$pd" | sed "s/^/I$tab/"
+  fi
   return 0
 }
 
@@ -1303,6 +1311,13 @@ $1 == "W" { wt = wt (wt == "" ? "" : ",") q($2); next }
 $1 == "B" { bud = sprintf("{\"h5\":%.2f,\"d7\":%.2f,\"b5\":%.2f,\"b7\":%.2f,\"left\":%.2f,\"reason\":%s,\"until\":%d}", num($2), num($3), num($4), num($5), num($6), q($7), int0($8)); next }
 $1 == "N" { snap = sprintf("{\"at\":%d,\"h5\":%s,\"h5r\":%d,\"h5stop\":%d,\"d7\":%s,\"d7r\":%d,\"d7stop\":%d}", int0($2), ($3 == "" ? "null" : num($3)), int0($4), int0($5), ($6 == "" ? "null" : num($6)), int0($7), int0($8)); next }
 $1 == "L" { tk = tk (tk == "" ? "" : ",") "[" q(clean($2)) "," q(clean($3)) "]"; next }
+$1 == "H" { hu = sprintf("\"at\":%d,\"qat\":%d,\"idle\":%d", int0($2), int0($3), (int0($4) ? 1 : 0)); next }
+$1 == "I" {
+  # a link only for https; every text through clean() and q() (the page escapes it again)
+  u = $8; if (u !~ /^https:\/\/[^ "<>\\]+$/) u = ""
+  hi = hi (hi == "" ? "" : ",") sprintf("[%s,%s,%s,%d,%s,%s,%s,%s]", q(clean($2)), q(clean($3)), q(clean($4)), int0($5), q(clean($6)), q(clean($7)), q(u), q(clean($9)))
+  nh++; next
+}
 $1 == "Y" { k = $2; if (!(k in ylast)) yo[++ny] = k; ych[k] = $3; ylast[k] = $4; if ($4 == "apply") yap[k]++; next }
 $1 == "Z" {
   zl[++nz] = $5; zw[nz] = $4; zt[nz] = int0($2)
@@ -1334,6 +1349,7 @@ END {
   printf ",\"autopilot\":{\"ok\":%s,\"error\":%s%s,\"stop\":%s,\"lock\":%s,\"budget\":%s,\"snap\":%s,\"wt\":[%s],\"ticks\":[%s],\"shadow\":%s", \
     (ok ? "true" : "false"), q(clean(er)), cfg, (stop == "" ? "null" : stop), (lock == "" ? "null" : lock), (bud == "" ? "null" : bud), \
     (snap == "" ? "null" : snap), wt, tk, (sh == "" ? "null" : sh)
+  if (hu != "" || nh) printf ",\"human\":{%s,\"items\":[%s]}", (hu == "" ? "\"at\":0,\"qat\":0,\"idle\":0" : hu), hi
   # the path of the config file for the page, only outside the default SDD directory (the page names ai/autopilot.conf)
   if (ENVIRON["SD"] != "ai") printf ",\"conf\":%s", q(ENVIRON["SD"] "/autopilot.conf")
   printf "}"

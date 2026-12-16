@@ -195,6 +195,31 @@ data_has "\"autopilot\":{\"ok\":false,\"error\":\"ERROR ai/autopilot.conf:7 mode
 data_has '"budget":null,"snap":null,"wt":["12-fix-login"],"ticks":[["2026-11-23T10:07:00"'
 sed -i.bak '$d' "$P/ai/autopilot.conf" && rm -f "$P/ai/autopilot.conf.bak"
 
+name="human.tsv: the rows reach data.js (\"human\"); an https url only; a row of archive.parked; no tracker call"
+rm -f "$T/calls.log"
+printf '#regent-human\t1\t%s\t%s\t1\nneeds-human\t7\tapply\t1795000000\tWhy "7"\tanswer it\thttps://git.invalid/acme/app/issues/7\tTitle <b>seven</b>\nfailed\t8\tapply\t1795000100\tboom\tretry\tjavascript:alert(1)\tEight\narchive-review\t9-x\tarchive\t1795000200\tthe archive MR is open\treview and merge the archive MR\thttps://git.invalid/acme/app/pull/3\tdocs: archive 9-x\n' "$NOW" "$NOW" > "$pd/human.tsv"
+printf '5-old\t1795000300\tfailed\tbroke\t5\n' > "$pd/archive.parked"
+run; expect_code 0
+data_has ',"human":{"at":'
+data_has '"idle":1,"items":[["needs-human","7","apply",1795000000,"Why \"7\"","answer it","https://git.invalid/acme/app/issues/7","Title <b>seven</b>"]'
+data_has '["failed","8","apply",1795000100,"boom","retry","","Eight"]'
+data_has '["archive-review","9-x","archive",1795000200,"the archive MR is open","review and merge the archive MR","https://git.invalid/acme/app/pull/3","docs: archive 9-x"]'
+data_has '["archive","5-old","archive",1795000300,"broke","'
+[ ! -f "$T/calls.log" ] && ok || bad "a fake was called: $(cat "$T/calls.log")"
+name="human.tsv: a hook build reads it too, writes nothing to the autopilot home"
+before_h=$(home_sum)
+out=$(cd "$P" && env HOME="$T/home" PATH="$T/bin:$PATH" REGENT_TRANSCRIPTS="$T/no-transcripts" REGENT_AUTOPILOT_HOME="$H" \
+  REGENT_LIMITS_FILE="$LF" REGENT_AUTOPILOT_NOW="$NOW" "$BASH" "$DASH" --out "$T/out-hook2" --hook turn 2>&1); code=$?
+expect_code 0
+grep -qF ',"human":{"at":' "$T/out-hook2/data.js" && ok || bad "no human after a hook build"
+[ "$(home_sum)" = "$before_h" ] && ok || bad "the autopilot home changed"
+[ ! -f "$T/calls.log" ] && ok || bad "a fake was called: $(cat "$T/calls.log")"
+name="human.tsv: a file that is not one (no header) gives no human key"
+printf 'garbage\n' > "$pd/human.tsv"; rm -f "$pd/archive.parked"
+run; expect_code 0
+data_not '"human"'
+rm -f "$pd/human.tsv"
+
 name="a snapshot (--export) carries no autopilot"
 out=$(cd "$P" && env HOME="$T/home" PATH="$T/bin:$PATH" REGENT_TRANSCRIPTS="$T/no-transcripts" REGENT_AUTOPILOT_HOME="$H" \
   REGENT_LIMITS_FILE="$LF" REGENT_AUTOPILOT_NOW="$NOW" "$BASH" "$DASH" --out "$O" --export "$T/snap.html" 2>&1); code=$?

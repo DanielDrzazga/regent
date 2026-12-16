@@ -1580,3 +1580,59 @@ test("autopilotStrip: the state, the meters, the snapshot, the last tick, every 
   assert.ok(h.includes("<h3>Shadow plan<span>window 2026-11-22 22:00, 5 ticks, est $13.50</span></h3>"));
   assert.ok(h.includes("No step fitted") && h.includes("Nothing left: every issue in the shadow state is delivered or waits for a person"));
 });
+
+// ---- autopilot: what waits for a person (human.tsv), the older writer banner
+const HU = (items, over) => ({ at: AP_NOW - 60, qat: AP_NOW - 60, idle: 1, items: items || [], ...(over || {}) });
+const HROW = (kind, key, over) => [kind, key, "apply", AP_NOW - 3600, "why " + key, "do " + key, "https://git.invalid/" + key, "Title " + key].map((v, i) => (over && over[i] !== undefined ? over[i] : v));
+test("autopilotHuman: counted kinds wait, blocked and review (also of an archive MR) are informational; null without the snapshot", () => {
+  assert.equal(lib.autopilotHuman(apData()), null);
+  assert.equal(lib.autopilotHuman(apData({ human: { items: "x" } })), null);
+  const hu = lib.autopilotHuman(apData({ human: HU([HROW("needs-human", "1"), HROW("failed", "2"), HROW("approve", "3"), HROW("blocked-unknown", "4"), HROW("archive", "c"),
+    HROW("blocked", "5"), HROW("review", "6"), HROW("archive-review", "c2"), ["short", "row"]]) }));
+  assert.equal(hu.count, 5);
+  assert.equal(hu.blocked.length, 1);
+  assert.deepEqual(hu.review.map(i => i.key), ["6", "c2"]);
+  assert.equal(hu.items.length, 8);
+  assert.equal(hu.idle, true);
+});
+test("autopilotState: human after stop, before the window; not in shadow, not while a tick still has work; otherwise the suffix", () => {
+  const one = HU([HROW("needs-human", "1"), HROW("review", "6")]);
+  let s = lib.autopilotState(apData({ human: one }), AP_NOW, 0);
+  assert.equal(s.kind, "human");
+  assert.equal(s.label, "Waiting for you · 1");
+  assert.ok(s.detail.includes("nothing else to run") && s.detail.includes("window opens at") && s.detail.includes("1 in review"));
+  s = lib.autopilotState(apData({ human: one, enabled: false }), AP_NOW, 0);
+  assert.equal(s.kind, "stop");
+  s = lib.autopilotState(apData({ human: one, mode: "shadow" }), AP_NOW, 0);
+  assert.notEqual(s.kind, "human");
+  s = lib.autopilotState(apData({ human: HU([HROW("needs-human", "1")], { idle: 0 }) }), AP_NOW, 0);
+  assert.equal(s.kind, "wait");
+  assert.ok(s.detail.endsWith(" · 1 waiting for you"));
+  s = lib.autopilotState(apData({ human: HU([HROW("review", "6")]) }), AP_NOW, 0);
+  assert.equal(s.kind, "wait");
+  assert.ok(!s.detail.includes("waiting for you"));
+});
+test("autopilotYou: every text through esc(); a link only for an https url; the informational rows folded and keeping their state", () => {
+  const evil = HROW("needs-human", "<b>1</b>", [undefined, undefined, undefined, undefined, "<img src=x onerror=1>", "do <script>", "javascript:alert(1)", "T\"><i>"]);
+  const hu = lib.autopilotHuman(apData({ human: HU([evil, HROW("approve", "3"), HROW("blocked", "5"), HROW("archive-review", "c2")]) }));
+  let h = lib.autopilotYou(hu, AP_NOW, 0, false);
+  assert.ok(!h.includes("<img") && !h.includes("<script") && !h.includes("<b>1") && !h.includes("<i>"));
+  assert.ok(h.includes("&lt;b&gt;1&lt;/b&gt;") && !h.includes('href="javascript'));
+  assert.ok(h.includes('<a href="https://git.invalid/3"'));
+  assert.ok(h.includes("<details data-apyou>") && !h.includes("<details open"));
+  assert.ok(h.includes("Not waiting for you: 1 blocked, 1 in review") && h.includes("archive MR in review"));
+  h = lib.autopilotYou(hu, AP_NOW, 0, true);
+  assert.ok(h.includes("<details open data-apyou>"));
+  h = lib.autopilotStrip(apData({ human: HU([HROW("needs-human", "1")]) }), AP_NOW, false, 0);
+  assert.ok(h.includes('class="ap human"') && h.includes("Waiting for you · 1") && h.includes('class="ap-you"'));
+  h = lib.autopilotStrip(apData(), AP_NOW, false, 0);
+  assert.ok(!h.includes("ap-you"));
+});
+test("boardOlder, olderNote: a banner for 24 hours after an older plugin rebuilt the board, escaped", () => {
+  assert.equal(lib.boardOlder({}, AP_NOW), 0);
+  assert.equal(lib.boardOlder({ older: AP_NOW - 100 }, AP_NOW), AP_NOW - 100);
+  assert.equal(lib.boardOlder({ older: AP_NOW - 86400 }, AP_NOW), 0);
+  assert.equal(lib.olderNote({}, AP_NOW, 0), "");
+  const h = lib.olderNote({ older: AP_NOW - 100, writer: "2.3.0<i>" }, AP_NOW, 0);
+  assert.ok(h.includes("notice older") && h.includes("2.3.0&lt;i&gt;") && !h.includes("<i>"));
+});
