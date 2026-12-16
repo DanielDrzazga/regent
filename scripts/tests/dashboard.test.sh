@@ -1158,6 +1158,7 @@ evhook; expect_code 0
 [ -z "$(find "$EV/b/.writer" -mmin +60)" ] && ok || bad ".writer not touched by a build"
 printf '%s\t%s\n' 99.0.0 "$NEWER" > "$EV/b/.writer"
 s1=$(evsum)
+printf '| Status | Draft |\n' > "$EP/ai/changes/w1/proposal.md"   # a forced build must differ from s1
 
 name="writer: a build by hand over a newer writer prints an INFO line and the board path, writes nothing"
 evrun; expect_code 0
@@ -1168,6 +1169,7 @@ expect_has "^Board: "
 name="writer: --force builds anyway and takes the board over"
 evrun --force; expect_code 0
 [ "$(evsum)" != "$s1" ] && ok || bad "data.js not rebuilt with --force"
+printf '| Status | Approved |\n' > "$EP/ai/changes/w1/proposal.md"; evhook
 [ "$(cut -f1 "$EV/b/.writer")" = "$MYVER" ] && ok || bad ".writer not taken over"
 
 name="writer: a recorded root that is gone, the same root, or an older one never blocks"
