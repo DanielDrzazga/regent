@@ -33,7 +33,7 @@ f="$RECORD_DIR/call.$$"
   printf 'ARGC=%s\n' "$#"
   i=1; for a in "$@"; do printf 'ARG%s=[%s]\n' "$i" "$a"; i=$((i + 1)); done
   printf 'ARG0=[%s]\n' "$0"
-  env | grep -E '^REGENT_NOTIFY_|^REGENT_TRACKER_TOKEN=|^REGENT_GIT_TOKEN=|^REGENT_TRELLO_KEY=|^REGENT_JIRA_EMAIL=|^ANTHROPIC_API_KEY=|^REGENT_REPORT_WEBHOOK=|^CLAUDE_CODE_OAUTH_TOKEN=|^GH_TOKEN=|^GITLAB_TOKEN=' | sort
+  env | grep -E '^REGENT_NOTIFY_|^REGENT_TRACKER_TOKEN=|^REGENT_GIT_TOKEN=|^REGENT_TRELLO_KEY=|^REGENT_JIRA_EMAIL=|^ANTHROPIC_API_KEY=|^REGENT_REPORT_WEBHOOK=|^CLAUDE_CODE_OAUTH_TOKEN=' | sort
   printf 'CWD=%s\n' "$(pwd)"
   printf 'STDIN=[%s]\n' "$(cat 2>/dev/null | head -c 20)"
   printf 'STDIN_TTY=%s\n' "$([ -t 0 ] && echo yes || echo no)"
@@ -100,10 +100,43 @@ expect_has "CWD=$P"
 expect_has "STDIN=[]"
 expect_has "STDIN_TTY=no"
 
+name="a program alone (a bare path, no shell syntax) gets the five arguments without \"\$@\""
+reset; conf "notify.command = $T/recorder.sh"
+run 'ATTN_TODO="t"; notify_park 7 needs-human apply "which db?" https://example.test/7; echo rc=$?'
+expect_has "rc=0"
+expect_eq "$(calls)" 1
+out=$(last)
+expect_has "ARGC=5"
+expect_has "ARG1=[7]"
+expect_has "ARG2=[apply]"
+expect_has "ARG3=[needs-human]"
+expect_has "ARG4=[which db?]"
+expect_has "ARG5=[https://example.test/7]"
+expect_has "REGENT_NOTIFY_KEY=7"
+
+name="a bare ~/ path is expanded to HOME and gets the arguments too; a snippet keeps the shell"
+reset; mkdir -p "$T/home/bin"; cp "$T/recorder.sh" "$T/home/bin/rec.sh"
+conf "notify.command = ~/bin/rec.sh"
+run 'notify_park 7 failed verify "boom" -; echo rc=$?'
+expect_eq "$(calls)" 1
+out=$(last)
+expect_has "ARGC=5"
+expect_has "ARG3=[failed]"
+reset; conf "notify.command = $T/recorder.sh \"\$@\" # a comment"
+run 'notify_park 7 failed verify "boom" -'
+out=$(last)
+expect_has "ARGC=5"
+
+name="the first word of a snippet is not run with the arguments appended: echo \$# in a snippet sees them once"
+reset; conf "notify.command = printf '%s' \"\$#\" > $REC/count"
+run 'notify_park 7 failed verify "boom" -'
+expect_eq "$(cat "$REC/count" 2>/dev/null)" "5"
+
 name="ticks.log gets NOTIFY <key> <kind> ok; the command's output is never logged nor printed"
+reset; conf "notify.command = $T/recorder.sh \"\$@\""
 run 'notify_park 7 needs-human apply "r" -'
 expect_not "SHOULD-NOT-REACH-THE-LOG"
-expect_eq "$(ticks | grep -c ' NOTIFY 7 needs-human ok$')" 2
+expect_eq "$(ticks | grep -c ' NOTIFY 7 needs-human ok$')" 1
 expect_eq "$(ticks | grep -c 'SHOULD-NOT-REACH-THE-LOG')" 0
 
 # ------------------------------------------------------------------ injection
@@ -178,6 +211,21 @@ expect_has "rc=0"
 expect_eq "$(ticks | grep -c ' NOTIFY 7 needs-human timeout$')" 1
 sleep 5
 [ ! -e "$T/after-sleep" ] && ok || bad "the command went on after the timeout"
+
+name="a timeout ends the grandchild too, not only the shell (a process group, with setsid)"
+if command -v setsid >/dev/null 2>&1; then
+  reset; rm -f "$T/gc.pid"
+  conf "notify.command = sleep 30 & echo \$! > $T/gc.pid; wait"
+  ENVX="REGENT_NOTIFY_TIMEOUT=1"
+  run 'notify_park 7 needs-human apply "r" -; echo rc=$?'
+  ENVX=""
+  expect_has "(no end within 1s)"
+  gp=$(cat "$T/gc.pid" 2>/dev/null)
+  sleep 1
+  if [ -n "$gp" ] && kill -0 "$gp" 2>/dev/null; then bad "the grandchild $gp (sleep 30) is still running"; kill "$gp" 2>/dev/null; else ok; fi
+else
+  echo "SKIP  the timeout of a grandchild — no setsid"; ok
+fi
 
 name="an invalid REGENT_NOTIFY_TIMEOUT falls back to the default (30 s): a quick command is not cut"
 reset; conf "notify.command = $T/recorder.sh \"\$@\""

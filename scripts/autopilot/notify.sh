@@ -23,36 +23,57 @@ notify_command() { printf '%s' "${REGENT_NOTIFY_COMMAND:-${CFG_NOTIFY_COMMAND:-}
 # notify_source: where notify_command comes from — conf | env
 notify_source() { if [ -n "${REGENT_NOTIFY_COMMAND:-}" ]; then echo env; else echo conf; fi; }
 
-# _notify_stop <pid>: ends the notification's process and, when pkill exists, its children
+# _notify_stop <job pid> <pid file> <1 when the command has a process group of its own>: ends the notification — its whole
+# group, else its process and (pkill permitting) that process's children
 _notify_stop() {
-  command -v pkill >/dev/null 2>&1 && pkill -TERM -P "$1" 2>/dev/null
-  kill -TERM "$1" 2>/dev/null
+  local p=""
+  [ -z "$2" ] || p=$(cat "$2" 2>/dev/null)
+  if [ -n "$p" ] && [ "$3" = 1 ]; then
+    kill -TERM -- "-$p" 2>/dev/null
+  else
+    p=${p:-$1}
+    command -v pkill >/dev/null 2>&1 && pkill -TERM -P "$p" 2>/dev/null
+    kill -TERM "$p" 2>/dev/null
+  fi
   return 0
 }
 
 notify_park() {
-  local key=${1:-} kind=${2:-} step=${3:-} reason=${4:-} url=${5:-} cmd secs pid wd rc=0 res why
+  local key=${1:-} kind=${2:-} step=${3:-} reason=${4:-} url=${5:-} cmd secs pid wd rc=0 res why pf="" grp=0 sc
+  local -a run
   cmd=$(notify_command)
+  cmd=${cmd#"${cmd%%[![:space:]]*}"}; cmd=${cmd%"${cmd##*[![:space:]]}"}
   [ -n "$cmd" ] || return 0
   shadow_on && return 0
   secs=${REGENT_NOTIFY_TIMEOUT:-30}
   case "$secs" in ''|*[!0-9]*|0) secs=30 ;; esac
+  # a program alone (one word, no shell syntax; ~/ is the home) is run as it is; anything else is a snippet for bash -c.
+  # Either way the issue is the five arguments key, step, kind, reason, url — never part of the text
+  case "$cmd" in
+    *[[:space:]\;\&\|\<\>\(\)\$\`\"\'\\\*\?\{\}\#=]*|"~"|"~"[!/]*) run=(bash -c "$cmd" regent-notify) ;;
+    "~/"*) run=("$HOME/${cmd#\~/}") ;;
+    *) run=("$cmd") ;;
+  esac
+  # a process group of its own (setsid) lets the watchdog end the grandchildren too; its pid file says the group
+  pf=$(mktemp "${TMPDIR:-/tmp}/regent-notify.XXXXXX" 2>/dev/null) || pf=""
+  sc=(); [ -z "$pf" ] || { sc=(sh -c 'echo $$ > "$1"; shift; exec "$@"' regent-notify "$pf"); command -v setsid >/dev/null 2>&1 && { sc=(setsid "${sc[@]}"); grp=1; }; }
   # the command runs in the background with nothing attached, a watchdog beside it ends it at the time limit
-  _noenv env "REGENT_NOTIFY_KEY=$key" "REGENT_NOTIFY_STEP=$step" "REGENT_NOTIFY_OUTCOME=$kind" "REGENT_NOTIFY_REASON=$reason" \
-    "REGENT_NOTIFY_URL=$url" "REGENT_NOTIFY_TODO=${ATTN_TODO:--}" "REGENT_NOTIFY_PROJECT=$(basename "$(pwd)")" \
-    "REGENT_NOTIFY_HOST=${AP_HOST:-host}" \
-    bash -c "$cmd" regent-notify "$key" "$step" "$kind" "$reason" "$url" < /dev/null > /dev/null 2>&1 &
+  _noenv ${sc[@]+"${sc[@]}"} env "REGENT_NOTIFY_KEY=$key" "REGENT_NOTIFY_STEP=$step" "REGENT_NOTIFY_OUTCOME=$kind" \
+    "REGENT_NOTIFY_REASON=$reason" "REGENT_NOTIFY_URL=$url" "REGENT_NOTIFY_TODO=${ATTN_TODO:--}" \
+    "REGENT_NOTIFY_PROJECT=$(basename "$(pwd)")" "REGENT_NOTIFY_HOST=${AP_HOST:-host}" \
+    "${run[@]}" "$key" "$step" "$kind" "$reason" "$url" < /dev/null > /dev/null 2>&1 &
   pid=$!
   (
     trap 'kill "$s" 2>/dev/null; exit 0' TERM
     sleep "$secs" & s=$!
     wait "$s"
-    _notify_stop "$pid"
+    _notify_stop "$pid" "$pf" "$grp"
   ) < /dev/null > /dev/null 2>&1 &
   wd=$!
   wait "$pid" 2>/dev/null || rc=$?
   kill -TERM "$wd" 2>/dev/null
   wait "$wd" 2>/dev/null
+  [ -z "$pf" ] || rm -f "$pf"
   if [ "$rc" -eq 0 ]; then res=ok
   elif [ "$rc" -eq 143 ]; then res=timeout
   else res="failed exit=$rc"; fi
