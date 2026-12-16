@@ -1148,6 +1148,17 @@ s1=$(evsum); evhook; expect_code 0
 [ "$(evsum)" = "$s1" ] && ok || bad "data.js changed under a newer writer"
 [ "$(cut -f1 "$EV/b/.writer")" = 99.0.0 ] && ok || bad ".writer overwritten"
 
+name="writer: a .writer nobody has touched for over an hour (a newer root no longer in use) lets this version take the board over"
+printf '%s\t%s\n' 99.0.0 "$NEWER" > "$EV/b/.writer"; touch -t 202001010000 "$EV/b/.writer"
+evhook; expect_code 0
+[ "$(cut -f1 "$EV/b/.writer")" = "$MYVER" ] && ok || bad "a stale .writer still blocks: $(cat "$EV/b/.writer")"
+name="writer: a build of the same version refreshes the time of .writer"
+touch -t 202001010000 "$EV/b/.writer"
+evhook; expect_code 0
+[ -z "$(find "$EV/b/.writer" -mmin +60)" ] && ok || bad ".writer not touched by a build"
+printf '%s\t%s\n' 99.0.0 "$NEWER" > "$EV/b/.writer"
+s1=$(evsum)
+
 name="writer: a build by hand over a newer writer prints an INFO line and the board path, writes nothing"
 evrun; expect_code 0
 expect_has "^INFO the board was written by Regent 99.0.0 \($NEWER\), newer than this one \($MYVER\)"
@@ -1183,7 +1194,7 @@ out=$(cat "$T/watch.out")
 
 name="writer: data.js rewritten without \"writer\" by an older plugin → this version rebuilds and sets \"older\" (banner for 24 h)"
 evrun --force
-sed -i 's/"writer":"[^"]*",//' "$EV/b/data.js"
+sed -i.bak 's/"writer":"[^"]*",//' "$EV/b/data.js"; rm -f "$EV/b/data.js.bak"
 grep -q '"writer"' "$EV/b/data.js" && bad "fixture still has writer"
 evhook
 head -c 300 "$EV/b/data.js" | grep -qF "\"writer\":\"$MYVER\"" && ok || bad "writer not restored"
@@ -1191,7 +1202,7 @@ grep -qE ',"older":[0-9]+' "$EV/b/data.js" && ok || bad "no older in data.js"
 
 name="writer: a board of 2.2.0 without .writer upgraded — an upgrade, not an older writer"
 rm -rf "$EV/c"; mkdir -p "$EV/c"
-evrun --out "$EV/c" >/dev/null 2>&1; rm -f "$EV/c/.writer" "$EV/c/.older"; sed -i 's/"writer":"[^"]*",//' "$EV/c/data.js"
+evrun --out "$EV/c" >/dev/null 2>&1; rm -f "$EV/c/.writer" "$EV/c/.older"; sed -i.bak 's/"writer":"[^"]*",//' "$EV/c/data.js"; rm -f "$EV/c/data.js.bak"
 out=$(cd "$EP" && REGENT_TRANSCRIPTS="$T/no-transcripts" "$BASH" "$DASH" --out "$EV/c" 2>&1); code=$?
 grep -q '"older"' "$EV/c/data.js" && bad "older after a plain upgrade" || ok
 [ -f "$EV/c/.writer" ] && ok || bad "no .writer after the build"

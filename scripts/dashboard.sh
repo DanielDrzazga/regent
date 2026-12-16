@@ -174,6 +174,8 @@ newer_writer() {
   local rv="" rr="" cur
   [ "$force" = 1 ] && return 1
   [ -n "$MY_VER" ] && [ -f "$1" ] || return 1
+  # a .writer that no build has touched for an hour: that version is no longer in use — it does not block
+  [ -z "$(find "$1" -mmin +60 2>/dev/null)" ] || return 1
   IFS=$'\t' read -r rv rr < "$1" 2>/dev/null
   [ -n "$rr" ] && [ "$rr" != "$MY_ROOT" ] && [ -d "$rr" ] || return 1
   cur=$(regent_version "$rr") || return 1
@@ -188,7 +190,7 @@ writer_note() {
 # writer_stamp <writer file>: this version and root, a temporary file and mv
 writer_stamp() {
   [ -n "$MY_VER" ] || return 0
-  [ "$(cat "$1" 2>/dev/null)" = "$(printf '%s\t%s' "$MY_VER" "$MY_ROOT")" ] && return 0
+  [ "$(cat "$1" 2>/dev/null)" = "$(printf '%s\t%s' "$MY_VER" "$MY_ROOT")" ] && { touch "$1" 2>/dev/null; return 0; }
   printf '%s\t%s\n' "$MY_VER" "$MY_ROOT" > "$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"
 }
 
