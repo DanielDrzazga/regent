@@ -847,6 +847,15 @@ _doctor_routing() {
   else ok "model routing: ${set#, } — a route needs its A/B first (docs/evals.md#model-routing-ab)"; fi
 }
 
+# _doctor_archive: archive = in-mr — an OK line (the archive is a commit of the MR itself, on any tracker); archive = mr
+# on a tracker without merge requests (Trello, Jira) — a WARN: no merged MR is ever found, nothing is archived
+_doctor_archive() {
+  case "$CFG_ARCHIVE" in
+    in-mr) ok "archive: in-mr — /regent:archive on the change branch before the MR" ;;
+    mr) tracker_mrs || warn "archive = mr needs merge requests (github|gitlab) — nothing is archived" ;;
+  esac
+}
+
 cmd_doctor() {
   local errors=0 warnings=0 t r cfg_ok=1 pf
   ok()   { echo "OK $*"; }
@@ -907,6 +916,7 @@ EOF
     _doctor_isolation
     _doctor_git
     _doctor_routing
+    _doctor_archive
   fi
 
   r=OK; [ "$warnings" -gt 0 ] && r=WARN; [ "$errors" -gt 0 ] && r=ERROR

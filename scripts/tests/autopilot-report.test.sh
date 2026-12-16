@@ -202,6 +202,13 @@ expect_not "#9"
 expect_eq "$(grep -c '^CALL GET https://api.github.com/repos/acme/app/issues$' "$LOG")" 1
 expect_eq "$(grep -cE '^CALL (POST|PUT|PATCH|DELETE)' "$LOG")" 0
 
+name="Next with archive = in-mr: the archive session is part of every cycle left (4 + 6 × 1.5 + 3 + 1.5 and 2 + 3 × 1.5 + 2 + 1)"
+fresh "archive = in-mr"
+night
+run "$NOW" report
+expect_code 0
+expect_eq "$(section Next)" '- 2 issues runnable — est $27.00 to finish (a new issue: its whole cycle; one in flight: the steps it has left)'
+
 name="In progress: an issue another host works on gets that host's last runner comment; one this host ticked costs no call"
 fresh
 night

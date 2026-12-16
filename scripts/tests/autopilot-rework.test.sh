@@ -246,6 +246,17 @@ AUTOPILOT: DONE" ;;
     verification "$C" PASS
     result success 0.8 "Verdict PASS.
 AUTOPILOT: DONE" ;;
+  "/regent:archive "*)
+    # archive = in-mr: the specs merged, the change moved, the skill's one commit (Step 3.8)
+    mkdir -p ai/specs ai/changes/archive
+    printf '# Spec: demo\n\n### REQ-001: Demo\n\n**Acceptance Criteria:**\n- [ ] AC-1: ping answers pong\n\n## History\n\n| Date | Change | Type | Description |\n|------|--------|------|-------------|\n| 2026-11-16 | %s | feature | A ping endpoint. |\n' "$C" > ai/specs/demo.md
+    git mv "ai/changes/$C" "ai/changes/archive/2026-11-16-$C"
+    git add -f ai/specs/demo.md
+    git commit -q -m "chore: archive $C" -- ai/specs/demo.md "ai/changes/$C" "ai/changes/archive/2026-11-16-$C"
+    result success 1.0 "## Retrospective
+NO FINDINGS
+
+AUTOPILOT: DONE" ;;
   *) result success 0.001 "ok" ;;
 esac
 EOF
@@ -670,6 +681,118 @@ name="… the next round: the summary already answered (older than the round) an
 person_label 7 +regent-rework
 tick
 expect_has "rework-none"
+
+# ================================================================== an archived branch (archive = in-mr)
+# archived_tip <key> [a later commit's shell code]: the branch regent/<key>-add-ping as autopilot's in-MR archive left
+# it — the specs merged into ai/specs/demo.md, the change moved to ai/changes/archive/, one commit with the trailer —
+# then the later commit a person made (the code, run in the worktree), pushed
+archived_tip() {
+  local c="$1-add-ping"
+  git -C "$P" worktree add -q "$S/tmpwt" "regent/$c" 2>/dev/null
+  ( cd "$S/tmpwt"
+    mkdir -p ai/specs ai/changes/archive
+    printf '# Spec: demo\n\n### REQ-001: Demo\n\n**Acceptance Criteria:**\n- [ ] AC-1: ping answers pong\n\n## History\n\n| Date | Change | Type | Description |\n|------|--------|------|-------------|\n| 2026-11-16 | %s | feature | A ping endpoint. |\n' "$c" > ai/specs/demo.md
+    git mv "ai/changes/$c" "ai/changes/archive/2026-11-16-$c"
+    git add -f ai/specs/demo.md
+    git commit -q -m "chore: archive $c" -m "Regent-Archive: $c" -- ai/specs/demo.md "ai/changes/$c" "ai/changes/archive/2026-11-16-$c"
+    [ -z "${2:-}" ] || eval "$2"
+    git push -q origin "HEAD:refs/heads/regent/$c" 2>/dev/null )
+  git -C "$P" worktree remove --force "$S/tmpwt"
+}
+# on_branch <key> <ref>: the pushed branch's tree has <ref> (a path), 0 when it does
+on_branch() { git -C "$S/origin.git" cat-file -e "regent/$1-add-ping:$2" 2>/dev/null; }
+
+name="an archived branch, a rework round: un-archived, planned, applied, verified, archived again, delivered with the replies"
+fresh gitlab "archive = in-mr"
+delivered 7 regent,regent-review,regent-rework
+archived_tip 7
+note 1 alice "Rename a to answer"
+tick
+expect_code 0
+expect_has "PICK 7 rework"
+expect_has "OUTCOME advanced rework"
+git -C "$WTROOT/$W" log --format=%s | grep -qx "chore: unarchive $W" && ok || bad "no unarchive commit: $(git -C "$WTROOT/$W" log --format=%s | head -n 5)"
+git -C "$WTROOT/$W" log -n 3 --format=%B | grep -q '^Regent-Unarchive: [0-9a-f]\{40\}$' && ok || bad "no Regent-Unarchive trailer"
+git -C "$WTROOT/$W" log -n 3 --format=%B | grep -qx "Unarchived for rework round 1." && ok || bad "the reason is not in the commit body"
+[ -f "$WTROOT/$W/ai/changes/$W/proposal.md" ] && ok || bad "the change is not back under ai/changes/"
+[ -e "$WTROOT/$W/ai/specs/demo.md" ] && bad "the archive's spec edits are still there" || ok
+expect_eq "$(cat "$WTROOT/$W/.autopilot/replies.md")" "500: FIX T-03"
+tick
+expect_has "PICK 7 apply"
+tick
+expect_has "PICK 7 verify"
+tick
+expect_code 0
+expect_has "PICK 7 archive"
+expect_has "OUTCOME deliver archive"
+expect_eq "$(labels_of 7)" "regent,regent-review"
+expect_eq "$(git -C "$S/origin.git" log --format=%s "regent/$W" | grep -c "^chore: archive $W\$")" 2
+expect_eq "$(git -C "$S/origin.git" ls-tree --name-only "regent/$W" ai/changes/archive/ | grep -c -- "-$W\$")" 1
+on_branch 7 "ai/changes/$W/proposal.md" && bad "ai/changes/$W is on the branch" || ok
+on_branch 7 "ai/changes/archive/2026-11-16-$W/tasks.md" && ok || bad "no archived tasks.md on the branch"
+git -C "$S/origin.git" show "regent/$W:ai/changes/archive/2026-11-16-$W/tasks.md" | grep -q 'fix remark 500' && ok || bad "the Fixes task is not in the archived tasks.md"
+expect_eq "$(replies | sed 's/Fixed in [0-9a-f]*/Fixed in SHA/')" "500 Fixed in SHA (T-03: [BE] fix remark 500)."
+comments_of 7 | tail -n 1 | grep -q 'delivered on hostA, branch `regent/7-add-ping` — rework round 1 · .* · archived in the MR' && ok || bad "delivery comment: $(comments_of 7 | tail -n 1)"
+[ -e "$WTROOT/$W" ] && bad "worktree not removed" || ok
+
+name="an archived branch: a person's later commit on ai/specs/demo.md → the revert conflicts, needs-human rework, no revert in progress"
+fresh gitlab "archive = in-mr"
+delivered 7 regent,regent-review,regent-rework
+archived_tip 7 'printf "\n### REQ-002: By hand\n" >> ai/specs/demo.md; git commit -qam "docs: a person edits the spec"'
+note 1 alice "Rename a to answer"
+tick
+expect_code 3
+expect_has "OUTCOME needs-human rework"
+expect_eq "$(calls)" 0
+expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-rework"
+comments_of 7 | grep -q 'rework round 1 could not start' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
+comments_of 7 | grep -q 'failed in ai/specs/demo.md .*may have touched the same lines.* git said: .' && ok || bad "the conflicting file is not named: $(comments_of 7 | tail -n 1)"
+comments_of 7 | grep -q 'revert it yourself' && ok || bad "no instruction to revert by hand"
+git -C "$WTROOT/$W" rev-parse -q --verify REVERT_HEAD >/dev/null && bad "a revert is still in progress" || ok
+expect_eq "$(git -C "$WTROOT/$W" status --porcelain)" ""
+[ -d "$WTROOT/$W/ai/changes/archive/2026-11-16-$W" ] && ok || bad "the branch is not as it was (archived dir)"
+
+name="an archived branch: a person's later code-only commit → the round goes on after the revert"
+fresh gitlab "archive = in-mr"
+delivered 7 regent,regent-review,regent-rework
+archived_tip 7 'echo "// by hand" >> src/a.ts; git commit -qam "fix: a person edits the code"'
+note 1 alice "Rename a to answer"
+tick
+expect_code 0
+expect_has "OUTCOME advanced rework"
+git -C "$WTROOT/$W" log --format=%s | grep -qx "chore: unarchive $W" && ok || bad "no unarchive commit"
+grep -q 'by hand' "$WTROOT/$W/src/a.ts" && ok || bad "the person's code commit was lost"
+
+name="un-archive finds the commit by its subject when the trailer is missing"
+fresh gitlab "archive = in-mr"
+delivered 7 regent,regent-review
+git -C "$P" worktree add -q "$S/tmpwt" "regent/$W" 2>/dev/null
+( cd "$S/tmpwt" && mkdir -p ai/changes/archive && git mv "ai/changes/$W" "ai/changes/archive/2026-11-16-$W" && git commit -q -m "chore: archive $W" )
+git -C "$P" worktree remove --force "$S/tmpwt"
+fn 'worktree_for 7-add-ping >/dev/null; _unarchive 7-add-ping "a test"; echo "rc=$? why=$UNARCHIVE_WHY"; git -C "$WT" log -n 1 --format=%B; [ -f "$WT/ai/changes/7-add-ping/proposal.md" ] && echo restored'
+expect_has "rc=0 why="
+expect_has "chore: unarchive 7-add-ping"
+expect_has "Unarchived for a test."
+expect_has "restored"
+name="un-archive refuses a commit that is neither trailered nor subject chore: archive <change>"
+fresh gitlab "archive = in-mr"
+delivered 7 regent,regent-review
+git -C "$P" worktree add -q "$S/tmpwt" "regent/$W" 2>/dev/null
+( cd "$S/tmpwt" && mkdir -p ai/changes/archive && git mv "ai/changes/$W" "ai/changes/archive/2026-11-16-$W" && git commit -q -m "docs: move $W by hand" )
+git -C "$P" worktree remove --force "$S/tmpwt"
+fn 'worktree_for 7-add-ping >/dev/null; _unarchive 7-add-ping "a test"; echo "rc=$? why=$UNARCHIVE_WHY"'
+expect_has "rc=1 why=the archive of 7-add-ping is not one autopilot commit — revert it yourself"
+
+name="un-archive: a repository hook refusing the revert commit — git's own words reach the reason, the tree is left clean"
+fresh gitlab "archive = in-mr"
+delivered 7 regent,regent-review
+archived_tip 7
+mkdir -p "$P/.git/hooks"
+printf '#!/bin/sh\necho "HOOK-SAYS: subject refused" >&2\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"
+fn 'worktree_for 7-add-ping >/dev/null; _unarchive 7-add-ping "a test"; echo "rc=$? why=$UNARCHIVE_WHY"; git -C "$WT" status --porcelain | wc -l'
+rm -f "$P/.git/hooks/pre-commit"
+expect_has "rc=1 why=git commit of the revert of the archive of 7-add-ping failed"
+expect_has "HOOK-SAYS: subject refused"
 
 # ================================================================== Trello
 name="Trello: no rework candidate, whatever the labels (no MRs)"

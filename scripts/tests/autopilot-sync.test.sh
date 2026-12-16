@@ -132,6 +132,18 @@ verification() {
   git add -f "ai/changes/$1/verification.md" >/dev/null
   git commit -q -m "docs: verify $1" >/dev/null
 }
+# archive_change <change>: what /regent:archive does to the tree (archive = in-mr): the delta merged into
+# ai/specs/demo.md with a History row, the change moved to ai/changes/archive/ (the caller commits)
+archive_change() {
+  local c=$1
+  mkdir -p ai/specs ai/changes/archive
+  { if [ -f ai/specs/demo.md ]; then cat ai/specs/demo.md; else printf '# Spec: demo\n'; fi
+    printf '\n'; sed -n '/^### REQ-/,$p' "ai/changes/$c/specs/demo.md"
+    printf '\n## History\n\n| Date | Change | Type | Description |\n|------|--------|------|-------------|\n| 2026-11-16 | %s | feature | A ping endpoint. |\n' "$c"
+  } > ai/specs/demo.md.new && mv ai/specs/demo.md.new ai/specs/demo.md
+  git mv "ai/changes/$c" "ai/changes/archive/2026-11-16-$c"
+  git add -f ai/specs/demo.md
+}
 EOF
 
 # The fake claude: apply checks the next open task off, verify writes a PASS, a conflict prompt resolves each
@@ -169,6 +181,13 @@ AUTOPILOT: DONE" ;;
     [ -z "${REGENT_AUTOPILOT_AUDIT:-}" ] || printf '%s\n' '{"ts":"2026-11-16T12:00:00Z","step":"verify","session_id":"v1","agent":"main","tool":"Bash","input":"make check","ok":true}' >> "$REGENT_AUTOPILOT_AUDIT"
     verification "$C" PASS
     result success 0.8 "Verdict PASS.
+AUTOPILOT: DONE" ;;
+  "/regent:archive "*)
+    archive_change "$C"
+    git commit -q -m "chore: archive $C" -- ai/specs/demo.md "ai/changes/$C" "ai/changes/archive/2026-11-16-$C"
+    result success 1.0 "## Retrospective
+NO FINDINGS
+
 AUTOPILOT: DONE" ;;
   *) result success 0.001 "ok" ;;
 esac
@@ -533,6 +552,98 @@ expect_eq "$(git -C "$S/origin.git" rev-parse "regent/$W")" "$before"
 grep -q 'CALL \(PUT\|POST\)' "$LOG" && bad "a tracker write in shadow mode" || ok
 tick
 expect_has "SKIP 7 regent-review (shadow: a sync round assumed done)"
+
+# ================================================================== an archived branch (archive = in-mr)
+# archive_branch <key>: the pushed branch regent/<key>-add-ping with its archive commit (the one commit and trailer
+# autopilot's in-MR archive leaves)
+archive_branch() {
+  local c="$1-add-ping"
+  git -C "$P" worktree add -q "$S/tmpwt" "regent/$c" 2>/dev/null
+  ( cd "$S/tmpwt" && . "$T/lib.sh" && archive_change "$c"
+    git commit -q -m "chore: archive $c" -m "Regent-Archive: $c" -- ai/specs/demo.md "ai/changes/$c" "ai/changes/archive/2026-11-16-$c"
+    git push -q origin "HEAD:refs/heads/regent/$c" 2>/dev/null )
+  git -C "$P" worktree remove --force "$S/tmpwt"
+}
+origin_has() { git -C "$S/origin.git" cat-file -e "regent/$W:$1" 2>/dev/null; }
+
+name="archived branch in review, MR not mergeable (the base's spec took REQ-001): tick 1 un-archives, merges, renumbers — advanced sync"
+fresh "archive = in-mr"
+branch 7 3 3 PASS
+archive_branch 7
+review 7 no
+base_change ai/specs/demo.md "$(printf '# Spec: demo\n\n### REQ-001: Other\n\n**Acceptance Criteria:**\n- [ ] AC-1: other answers\n')"
+tick
+expect_code 0
+expect_has "PICK 7 sync est=0.00"
+expect_has "INFO $W un-archived before merging origin/master"
+expect_has "OUTCOME advanced sync"
+expect_eq "$(calls)" 0
+wlog | grep -qx "chore: unarchive $W" && ok || bad "no unarchive commit: $(wlog -n 6)"
+wlog | grep -qx "chore: merge master into regent/$W" && ok || bad "no merge commit: $(wlog -n 6)"
+wlog | grep -qx "chore: renumber REQ-001 -> REQ-002 in $W after merging the base" && ok || bad "no renumber commit: $(wlog -n 6)"
+[ -f "$WTROOT/$W/ai/changes/$W/proposal.md" ] && ok || bad "the change is not back under ai/changes/"
+[ -e "$WTROOT/$W/ai/changes/archive/2026-11-16-$W" ] && bad "the archived directory is still there" || ok
+comments_of 7 | tail -n 1 | grep -q '^sync done · ' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
+expect_eq "$(labels_of 7)" "regent,regent-working"
+name="… tick 2 archives again and delivers as a release; the pushed branch holds exactly one archive state"
+tick
+expect_code 0
+expect_has "PICK 7 archive est=1.50"
+expect_has "OUTCOME deliver archive"
+expect_eq "$(labels_of 7)" "regent,regent-review"
+comments_of 7 | tail -n 1 | grep -q '^Regent autopilot: released on hostA, branch `regent/7-add-ping` — up to date with `master` · .* · archived in the MR\. ≈' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
+origin_has "ai/changes/$W/proposal.md" && bad "ai/changes/$W is on the pushed branch" || ok
+expect_eq "$(git -C "$S/origin.git" ls-tree --name-only "regent/$W" ai/changes/archive/ | grep -c -- "-$W\$")" 1
+expect_eq "$(git -C "$S/origin.git" log --format=%s "regent/$W" | grep -c "^chore: archive $W\$")" 2
+git -C "$S/origin.git" show "regent/$W:ai/specs/demo.md" | grep -c '^### REQ-' | grep -qx 2 && ok || bad "the main spec does not hold both REQs: $(git -C "$S/origin.git" show "regent/$W:ai/specs/demo.md")"
+[ -e "$WTROOT/$W" ] && bad "worktree not removed" || ok
+
+name="archived branch, the base already merged in: delivered as it is — no un-archive, no new archive session"
+fresh "archive = in-mr"
+branch 7 3 3 PASS
+archive_branch 7
+inflight 7 regent,regent-working
+tick
+expect_code 0
+expect_has "OUTCOME deliver deliver"
+expect_eq "$(calls)" 0
+wlog | grep -q '^chore: unarchive' && bad "an unarchive commit" || ok
+origin_has "ai/changes/archive/2026-11-16-$W/proposal.md" && ok || bad "the pushed branch lost its archive"
+comments_of 7 | tail -n 1 | grep -q 'delivered on hostA, branch `regent/7-add-ping` — .* · archived in the MR\. ≈' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
+jq -r '.mrs[-1].body' "$STATE" | grep -qx '## Archive' && ok || bad "no ## Archive block in the MR: $(jq -r '.mrs[-1].body' "$STATE")"
+
+name="archived branch, the base moved, a code conflict, conflicts = park: needs-human, the branch is pushed un-archived"
+fresh "archive = in-mr"
+branch 7 3 3 PASS "export const a = 2;"
+archive_branch 7
+inflight 7 regent,regent-working
+base_change src/a.ts "$(printf 'export const a = 3;\n\nexport const z = 0;')"
+tick
+expect_code 3
+expect_has "OUTCOME needs-human sync"
+expect_eq "$(labels_of 7)" "regent,regent-needs-human"
+comments_of 7 | grep -q '^- `src/a.ts`$' && ok || bad "the conflict file not listed: $(comments_of 7 | tail -n 1)"
+git -C "$WTROOT/$W" rev-parse -q --verify MERGE_HEAD >/dev/null && bad "merge still in progress" || ok
+origin_has "ai/changes/$W/proposal.md" && ok || bad "the pushed branch is not un-archived"
+origin_has "ai/changes/archive/2026-11-16-$W/proposal.md" && bad "the pushed branch still holds the archive" || ok
+git -C "$S/origin.git" log --format=%s "regent/$W" | grep -qx "chore: unarchive $W" && ok || bad "no unarchive commit on origin"
+
+name="archived branch, the revert conflicts (a person edited the spec after the archive): sync blocked, needs-human naming the way out"
+fresh "archive = in-mr"
+branch 7 3 3 PASS
+archive_branch 7
+git -C "$P" worktree add -q "$S/person" "origin/regent/$W" 2>/dev/null
+( cd "$S/person" && printf '\n### REQ-009: By hand\n' >> ai/specs/demo.md && git commit -qam "docs: a person edits the spec" && git push -q origin "HEAD:refs/heads/regent/$W" 2>/dev/null )
+git -C "$P" worktree remove --force "$S/person"
+inflight 7 regent,regent-working
+base_change docs/other.md "other work"
+tick
+expect_code 3
+expect_has "OUTCOME needs-human sync"
+comments_of 7 | grep -q 'failed in ai/specs/demo.md .*may have touched the same lines.* git said: .' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
+comments_of 7 | grep -q 'revert it yourself' && ok || bad "no way out in the comment"
+git -C "$WTROOT/$W" rev-parse -q --verify REVERT_HEAD >/dev/null && bad "a revert is still in progress" || ok
+expect_eq "$(git -C "$WTROOT/$W" status --porcelain)" ""
 
 # to_jira: the fixture project's tracker lines → a Jira Cloud project (no MRs)
 to_jira() {

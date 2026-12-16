@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for autopilot's archive after merge (docs/autopilot.md#archive-after-merge): a candidate found (a merged MR of
+# Tests for autopilot's archive after merge (docs/autopilot.md#archive): a candidate found (a merged MR of
 # the branch prefix whose change is still under ai/changes/ on the base) and not found (archived already, MR not
 # merged, a foreign branch prefix, archive = off), the hourly check, the ranking, the archive step end to end with a
 # fake claude (worktree from the base, the session, the judge, the MR `docs: archive <change>`), a STOP of the skill →
@@ -322,6 +322,35 @@ merged 7
 tick
 expect_code 10
 expect_has "INFO archive: 0 merged change(s) to archive"
+
+# ================================================================== archive = in-mr: the safety net
+name="in-mr: a merged branch whose change is still on the base (merged without its archive) is picked — the same archive MR as archive = mr"
+fresh "archive = in-mr"
+merged 7
+tick
+expect_code 0
+expect_has "INFO archive: 1 merged change(s) to archive"
+expect_has "PICK $W archive est=1.50"
+expect_has "OUTCOME advanced archive"
+expect_eq "$(jq -r '.mrs[-1].title' "$STATE")" "docs: archive $W"
+expect_eq "$(jq -r '.mrs[-1].source' "$STATE")" "regent/$W-archive"
+name="in-mr: a merged branch whose change is archived on the base (it carried its archive) is not picked, the merged MRs were asked"
+fresh "archive = in-mr"
+merged 7
+( cd "$P" && mkdir -p ai/changes/archive && git mv "ai/changes/$W" "ai/changes/archive/2026-11-15-$W" && git commit -q -m "chore: archive $W" && git push -q origin master 2>/dev/null )
+tick
+expect_code 10
+expect_has "INFO archive: 0 merged change(s) to archive"
+expect_eq "$(merged_calls)" 1
+expect_eq "$(calls)" 0
+name="in-mr: the safety net's pick is the archive worktree's, not an issue's step (an issue in flight keeps its own)"
+fresh "archive = in-mr"
+merged 7
+jqs '.issues += [{key: "3", author: "alice", labels: ["regent"], created: "2026-11-01T10:00:00Z", title: "New one", body: "x", state: "open"}]'
+tick
+expect_has "PICK $W archive est=1.50"
+expect_not "PICK 3"
+[ -e "$PD/wt/$AW" ] && bad "the archive worktree not removed" || ok
 
 # ================================================================== a STOP of the skill
 name="a STOP of the skill: needs-human, parked, a comment and regent-needs-human on the issue its key names"

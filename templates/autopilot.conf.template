@@ -125,8 +125,10 @@ sync_base = merge               # off | merge — merge origin/<base> into the b
                                 # branch in review whose MR is not mergeable (a merge, never a rebase)
 conflicts = park                # park | session — a merge conflict: regent-needs-human with the files, or one
                                 # session (the apply write profile) resolves it, then verify
-archive = off                   # off | mr — after autopilot's MR is merged: /regent:archive in a session on a branch
-                                # from the base and a small MR `docs: archive <change>` (docs/autopilot.md#archive-after-merge)
+archive = off                   # off | mr | in-mr — mr: after autopilot's MR is merged, /regent:archive in a session on a
+                                # branch from the base and a small MR `docs: archive <change>`; in-mr: /regent:archive on
+                                # the change branch before the MR, one archive commit in the MR itself
+                                # (docs/autopilot.md#archive)
 # large issues (docs/autopilot.md#large-issues): a proposal above its max_size ends with a SPLIT PROPOSAL
 split = propose                 # off | propose | auto — propose: a person comments /regent approve-split; auto: the child
                                 # issues are created at once (each blocked by the one before; the issue becomes an epic)

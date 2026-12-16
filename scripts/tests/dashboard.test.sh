@@ -1109,5 +1109,20 @@ expect_code 2; expect_has '^ERROR no docs/none/ directory'
 out=$(cd "$DP" && REGENT_BOARDS="$T/boards-dir" REGENT_TRANSCRIPTS="$T/no-transcripts" "$BASH" "$DASH" --hook turn 2>&1); code=$?
 expect_code 0; [ -e "$T/boards-dir" ] && bad "a hook build ran without docs/none/docs" || ok
 
+# --- usage of the autopilot worktrees: a run in <AP>/<project>-<cksum>/wt/ directory shows in the change's usage ---
+name="usage: a run in an autopilot worktree transcript directory is in data.js (no REGENT_TRANSCRIPTS)"
+UP="$T/ap-proj"; UCC="$T/ap-cc"; UAP="$T/ap-home"
+mkdir -p "$UP/ai/changes/a1" "$UCC/projects"
+printf '| Status | Approved |\n' > "$UP/ai/changes/a1/proposal.md"
+UD="$UCC/projects/$(printf '%s' "$UAP/ap-proj-$(printf '%s\n' "$UP" | cksum | cut -d' ' -f1)/wt/7-feat" | sed 's/[^A-Za-z0-9]/-/g')"
+mkdir -p "$UD"
+{
+  printf '{"promptId":"p1","type":"user","message":{"role":"user","content":"<command-name>/regent:apply</command-name>\\n<command-args>a1</command-args>"},"timestamp":"2026-11-20T11:00:00.000Z"}\n'
+  printf '{"parentUuid":"x","message":{"model":"claude-opus-5-5","id":"msg_u1","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5}},"type":"assistant","timestamp":"2026-11-20T11:01:00.000Z","effort":"high"}\n'
+} > "$UD/u1.jsonl"
+out=$(cd "$UP" && CLAUDE_CONFIG_DIR="$UCC" REGENT_AUTOPILOT_HOME="$UAP" "$BASH" "$DASH" --out "$T/out-ap" 2>&1); code=$?
+expect_code 0
+grep -qF "$(printf 'R\tu1:p1\ta1\t/regent:apply\t')" "$T/out-ap/data.js" && ok || bad "data.js: no run u1:p1 of a1"
+
 echo "dashboard tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

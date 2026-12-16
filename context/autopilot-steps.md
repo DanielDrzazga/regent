@@ -67,8 +67,9 @@
 
 ## /regent:archive
 
-The change's MR is merged; you are on a branch the runner made from the base. Every STOP of the skill →
-`NEEDS HUMAN` quoting it.
+The prompt names where you are: after the merge (a branch the runner made from the base) or `in the MR` (the
+change's own branch, before the merge — the skill's own place, so Step 0's branch check passes; commit as Step 3.8
+says, the runner seals the commits into one). Every STOP of the skill → `NEEDS HUMAN` quoting it.
 - `/regent:archive` › `## Step 0: Validation` — skip `git fetch` (the runner fetched); a `drift` WARN → go on and
   name it in the report; an ADDED number collision → renumber as the skill says.
 - `/regent:archive` › `### 2b. OPEN QUESTIONS` — a number collision → renumber; any other → `NEEDS HUMAN`.

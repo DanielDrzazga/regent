@@ -5,6 +5,26 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.2.0] - 2026-12-16
+
+### Added
+
+- **`archive = in-mr`** — autopilot archives a change inside its own PR: after `verify` PASS, `/regent:archive`
+  runs on the change branch in the same worktree, sealed as one `chore: archive <change>` commit, and the PR
+  carries the code, the merged `ai/specs/` and the moved change — one PR per change, no stale `ai/changes/` on
+  the base. A rework round or a sync with a moved base first reverts that commit (never a force-push), then
+  archives again; a failed archive is rolled back and parks the issue. The `mr` after-merge scan stays as a
+  safety net for changes merged without their archive
+  ([docs/autopilot.md](docs/autopilot.md#archive)).
+
+### Fixed
+
+- **Usage of autopilot runs.** Autopilot sessions run in worktrees, so Claude Code filed their transcripts
+  under the worktree's path and the board, `usage.sh` and archive's `usage.md` showed no cost for them.
+  `usage.sh` now reads the project's transcript directory, those of its live git worktrees and those of its
+  autopilot worktrees past and present; each session is counted once
+  ([docs/dashboard.md](docs/dashboard.md#usage-metrics)).
+
 ## [2.1.0] - 2026-12-15
 
 ### Added
@@ -198,7 +218,7 @@ For a project initialised before this release.
   the base (write profile `ai/specs/**`, `ai/changes/**`; unattended rules for the skill's gates — every STOP parks,
   the retrospective from the change's own history), checks the move and `sdd-check.sh postmerge`, and opens a small MR
   `docs: archive <change>` with the History row and the retrospective line
-  ([docs/autopilot.md](docs/autopilot.md#archive-after-merge)).
+  ([docs/autopilot.md](docs/autopilot.md#archive)).
 - Autopilot respects dependencies between issues: an issue whose `Blocked by:` / `Depends on:` lines (`#12`, `12`,
   `GROUP-12`, a URL; Trello short links) name an issue that is not closed is skipped (`SKIP <key> blocked by …`); an
   unknown key, a self-reference or a cycle is `blocked-unknown`, without a comment. New adapter verb `state <key>`

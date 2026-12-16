@@ -883,6 +883,292 @@ mv "$T/home/.gitconfig.keep" "$T/home/.gitconfig"
 rm -f "$T/bin/git"
 conf
 
+# ---------------------------------------------------------------- archive = in-mr (docs/autopilot.md#archive)
+# the in-MR archive scenarios: the fake session merges the delta into ai/specs/demo.md and moves the change, as
+# /regent:archive does — one commit (the skill's Step 3.8) or two
+ARCH_SPEC='printf "# Spec: demo\n\n### REQ-001: Demo\n\n**Acceptance Criteria:**\n- [ ] AC-1: it works\n\n## History\n\n| Date | Change | Type | Description |\n|------|--------|------|-------------|\n| 2026-11-16 | $C | feature | A ping endpoint. |\n" > ai/specs/demo.md'
+ARCH_MOVE='mkdir -p ai/changes/archive; git mv ai/changes/$C ai/changes/archive/2026-11-16-$C'
+ARCH_RESULT='result success 1.1 "## Archive: $C
+
+## Retrospective
+NO FINDINGS
+
+AUTOPILOT: DONE"'
+# arch_wt <change>: a worktree with the change done and a PASS, at the branch's start
+arch_wt() { mk "$1"; in_wt "$1" "mkchange $1 Approved 2 2; verification $1 PASS"; }
+head_of() { git -C "$WTROOT/$1" rev-parse HEAD; }
+
+name="in-mr: a PASS without drift → next archive; archive = off keeps deliver"
+arch_wt n-ar1
+conf "archive = in-mr"
+[ "$(nx n-ar1)" = archive ] && ok || bad "in-mr, PASS and no drift → archive"
+step T-60 n-ar1 --dry-run
+expect_has "next: archive (Verdict PASS, no drift — archive in the MR (archive = in-mr))"
+conf "archive = mr"
+[ "$(nx n-ar1)" = deliver ] && ok || bad "archive = mr → deliver"
+conf
+[ "$(nx n-ar1)" = deliver ] && ok || bad "archive = off → deliver"
+
+name="in-mr: a PASS with drift still verifies first; open tasks still apply"
+arch_wt n-ar2
+in_wt n-ar2 'echo "export const a = 2;" > src/a.ts; git commit -qam drift'
+conf "archive = in-mr"
+[ "$(nx n-ar2)" = verify ] && ok || bad "drift → verify"
+mk n-ar3; in_wt n-ar3 'mkchange n-ar3 Approved 1 2'
+[ "$(nx n-ar3)" = apply ] && ok || bad "open tasks → apply"
+conf
+
+name="in-mr: the dry-run names the archive session — the in-the-MR prompt, the route, the command"
+arch_wt n-ar4
+conf "archive = in-mr" "model = opus" "effort.apply = low"
+step T-61 n-ar4 --dry-run
+expect_has "route: model opus (model) · effort default (-)"
+expect_has "-p '/regent:archive n-ar4 — unattended, in the MR: the change branch, before the merge'"
+expect_has "REGENT_AUTOPILOT_STEP=archive"
+conf
+
+name="an archived branch: committed → deliver in any mode, uncommitted → archive"
+mk n-ar5; in_wt n-ar5 'mkchange n-ar5 Approved 2 2; verification n-ar5 PASS; mkdir -p ai/changes/archive; git mv ai/changes/n-ar5 ai/changes/archive/2026-11-16-n-ar5'
+[ "$(nx n-ar5)" = archive ] && ok || bad "moved, not committed → archive (off)"
+step T-62 n-ar5 --dry-run
+expect_has "next: archive (incomplete archive"
+conf "archive = in-mr"
+[ "$(nx n-ar5)" = archive ] && ok || bad "moved, not committed → archive (in-mr)"
+in_wt n-ar5 'git commit -qm "chore: archive n-ar5"'
+[ "$(nx n-ar5)" = deliver ] && ok || bad "committed → deliver (in-mr)"
+step T-62 n-ar5 --dry-run
+expect_has "next: deliver (archived in the MR (ai/changes/archive/2026-11-16-n-ar5))"
+conf
+[ "$(nx n-ar5)" = deliver ] && ok || bad "committed → deliver (off)"
+conf "archive = mr"
+[ "$(nx n-ar5)" = deliver ] && ok || bad "committed → deliver (mr)"
+conf
+name="… the runner step deliver on an archived branch: its report names the archive, no session"
+rm -f "$T/claude.calls"
+step T-62 n-ar5
+expect_code 0; expect_has "OUTCOME deliver deliver "
+r=$(report_of); out=$(cat "$r" 2>/dev/null)
+expect_has "archived in the MR (ai/changes/archive/2026-11-16-n-ar5)"
+[ "$(calls)" = 0 ] && ok || bad "a runner step started claude"
+
+name="in-mr archive, two commits: one chore: archive commit with the trailer, OUTCOME deliver archive, the in-the-MR prompt"
+arch_wt n-ar6
+conf "archive = in-mr"
+scenario arch2 "mkdir -p ai/specs
+$ARCH_SPEC
+git add -f ai/specs/demo.md; git commit -q -m \"docs: merge the specs of \$C\"
+$ARCH_MOVE
+git commit -q -m \"chore: archive \$C\"
+$ARCH_RESULT"
+rm -f "$T/claude.calls"
+start=$(head_of n-ar6)
+step T-63 n-ar6
+expect_code 0
+expect_has "OUTCOME deliver archive "
+expect_eq "$(git -C "$WTROOT/n-ar6" rev-list --count "$start..HEAD")" 1
+expect_eq "$(git -C "$WTROOT/n-ar6" log -1 --format=%s)" "chore: archive n-ar6"
+git -C "$WTROOT/n-ar6" log -1 --format=%B | grep -qx 'Regent-Archive: n-ar6' && ok || bad "no Regent-Archive trailer: $(git -C "$WTROOT/n-ar6" log -1 --format=%B)"
+git -C "$WTROOT/n-ar6" log -1 --format=%B | grep -qiE 'co-authored|generated' && bad "AI attribution in the commit" || ok
+expect_eq "$(git -C "$WTROOT/n-ar6" rev-parse HEAD^)" "$start"
+[ -e "$WTROOT/n-ar6/ai/changes/n-ar6" ] && bad "ai/changes/n-ar6 still there" || ok
+[ -f "$WTROOT/n-ar6/ai/changes/archive/2026-11-16-n-ar6/proposal.md" ] && ok || bad "no archived directory"
+git -C "$WTROOT/n-ar6" show --stat --format= HEAD | grep -q 'ai/specs/demo.md' && ok || bad "the merged spec is not in the one commit"
+[ -z "$(git -C "$WTROOT/n-ar6" status --porcelain)" ] && ok || bad "the worktree is not clean"
+grep -qF -- '-p /regent:archive n-ar6 — unattended, in the MR: the change branch, before the merge' "$T/claude.calls" && ok || { out=$(cat "$T/claude.calls"); bad "the archive prompt"; }
+grep -q '^PROFILE step=archive change=n-ar6 ' "$T/claude.calls" && ok || bad "the archive write profile not exported"
+expect_eq "$(cat "$WTROOT/n-ar6/.autopilot/retro")" "NO FINDINGS"
+awk -F '\t' '$3 == "T-63" && $4 == "archive" && $5 == "1.100000"' "$LEDGER" | grep -q . && ok || { out=$(cat "$LEDGER"); bad "the ledger line is not the issue key's, step archive"; }
+step T-63 n-ar6 --dry-run
+expect_has "next: deliver (archived in the MR"
+
+name="in-mr archive, one commit already (the skill's own): sealed again with the trailer, still one commit"
+arch_wt n-ar7
+scenario arch1 "mkdir -p ai/specs
+$ARCH_SPEC
+$ARCH_MOVE
+git add -f ai/specs/demo.md
+git commit -q -m \"chore: archive \$C\" -- ai/specs/demo.md ai/changes/\$C ai/changes/archive/2026-11-16-\$C
+$ARCH_RESULT"
+start=$(head_of n-ar7)
+step T-64 n-ar7
+expect_has "OUTCOME deliver archive "
+expect_eq "$(git -C "$WTROOT/n-ar7" rev-list --count "$start..HEAD")" 1
+git -C "$WTROOT/n-ar7" log -1 --format=%B | grep -qx 'Regent-Archive: n-ar7' && ok || bad "no trailer"
+
+name="in-mr archive: NEEDS HUMAN after commits → the branch is back at the start, needs-human archive, the report says rolled back"
+arch_wt n-ar8
+scenario archnh "mkdir -p ai/specs
+$ARCH_SPEC
+git add -f ai/specs/demo.md; git commit -q -m \"docs: merge the specs of \$C\"
+result success 0.4 \"## NEEDS HUMAN
+1. Which spec file takes the REQ? — recommended: demo
+
+AUTOPILOT: NEEDS HUMAN\""
+start=$(head_of n-ar8)
+step T-65 n-ar8
+expect_code 3
+expect_has "OUTCOME needs-human archive "
+expect_eq "$(head_of n-ar8)" "$start"
+[ -f "$WTROOT/n-ar8/ai/changes/n-ar8/proposal.md" ] && ok || bad "the change is not back under ai/changes/"
+r=$(report_of); out=$(cat "$r" 2>/dev/null)
+expect_has "rolled back 1 archive commit(s), tip was "
+expect_has "Which spec file takes the REQ?"
+
+name="in-mr archive: a write to src/ in the session → scope needs-human, rolled back, the rolled-back branch may be pushed"
+arch_wt n-ar9
+scenario archscope "mkdir -p ai/specs
+$ARCH_SPEC
+echo '// sneaked' >> src/a.ts
+git add -f ai/specs/demo.md src/a.ts; git commit -q -m \"docs: merge the specs of \$C\"
+$ARCH_MOVE
+git commit -q -m \"chore: archive \$C\"
+$ARCH_RESULT"
+start=$(head_of n-ar9)
+step T-66 n-ar9
+expect_code 3
+expect_has "OUTCOME needs-human archive "
+expect_eq "$(head_of n-ar9)" "$start"
+grep -q sneaked "$WTROOT/n-ar9/src/a.ts" && bad "src/a.ts keeps the session's write" || ok
+r=$(report_of); out=$(cat "$r" 2>/dev/null)
+expect_has '`src/a.ts` — archive writes ai/specs/ and ai/changes/ only'
+expect_has "rolled back 2 archive commit(s)"
+expect_nofile "$WTROOT/n-ar9/.autopilot/scope-violation"
+
+name="in-mr archive that did not advance (the change still under ai/changes/): retry, rolled back"
+arch_wt n-ar10
+scenario archretry "mkdir -p ai/specs
+$ARCH_SPEC
+git add -f ai/specs/demo.md; git commit -q -m \"docs: merge the specs of \$C\"
+$ARCH_RESULT"
+start=$(head_of n-ar10)
+step T-67 n-ar10
+expect_code 3
+expect_has "OUTCOME retry archive "
+expect_eq "$(head_of n-ar10)" "$start"
+expect_eq "$(awk -F '\t' '$1 == "archive" { print $2 }' "$WTROOT/n-ar10/.autopilot/attempts")" 1
+
+name="in-mr archive that leaves the move uncommitted: failed, the files set aside, the branch at the start"
+arch_wt n-ar11
+scenario archdirty "mkdir -p ai/specs
+$ARCH_SPEC
+$ARCH_MOVE
+$ARCH_RESULT"
+start=$(head_of n-ar11)
+step T-68 n-ar11
+expect_code 3
+expect_has "OUTCOME failed archive "
+expect_eq "$(head_of n-ar11)" "$start"
+[ -z "$(git -C "$WTROOT/n-ar11" status --porcelain)" ] && ok || bad "the worktree is not clean after the rollback"
+ls -d "$WTROOT/n-ar11/.autopilot/set-aside-"* >/dev/null 2>&1 && ok || bad "nothing set aside"
+
+name="in-mr archive: a merge commit among the session's commits → needs-human, nothing sealed, rolled back"
+arch_wt n-ar12
+scenario archmerge "mkdir -p ai/specs
+$ARCH_SPEC
+git switch -q -c side; echo side > ai/specs/side.md; git add -f ai/specs/side.md; git commit -q -m side; git switch -q -
+git add -f ai/specs/demo.md; git commit -q -m \"docs: merge the specs of \$C\"
+git merge -q --no-ff side -m \"merge side\"
+$ARCH_MOVE
+git commit -q -m \"chore: archive \$C\"
+$ARCH_RESULT"
+start=$(head_of n-ar12)
+step T-69 n-ar12
+expect_code 3
+expect_has "OUTCOME needs-human archive "
+expect_eq "$(head_of n-ar12)" "$start"
+r=$(report_of); out=$(cat "$r" 2>/dev/null)
+expect_has "merge commit"
+
+name="in-mr archive with scope = warn: the findings of rule_scope are kept for the MR (sdd-check diff cannot see the moved change)"
+arch_wt n-ar13
+in_wt n-ar13 'mkdir -p docs; echo extra > docs/extra.md; git add -f docs/extra.md; git commit -qm "docs: extra"; verification n-ar13 PASS'
+conf "archive = in-mr" "scope = warn"
+scenario archwarn "mkdir -p ai/specs
+$ARCH_SPEC
+$ARCH_MOVE
+git add -f ai/specs/demo.md
+git commit -q -m \"chore: archive \$C\" -- ai/specs/demo.md ai/changes/\$C ai/changes/archive/2026-11-16-\$C
+$ARCH_RESULT"
+step T-70 n-ar13
+expect_has "OUTCOME deliver archive "
+grep -qF '`docs/extra.md`' "$WTROOT/n-ar13/.autopilot/scope-warn" 2>/dev/null && ok || bad "scope-warn: $(cat "$WTROOT/n-ar13/.autopilot/scope-warn" 2>/dev/null)"
+conf
+
+name="in-mr archive: a scope violation and a rollback that fails (a stale index.lock) → the marker stays, nothing is pushed, the report says it"
+arch_wt n-ar14
+conf "archive = in-mr"
+scenario archlock "mkdir -p ai/specs
+$ARCH_SPEC
+echo '// sneaked' >> src/a.ts
+git add -f ai/specs/demo.md src/a.ts; git commit -q -m \"docs: merge the specs of \$C\"
+$ARCH_MOVE
+git commit -q -m \"chore: archive \$C\"
+: > \"\$(git rev-parse --git-path index.lock)\"
+$ARCH_RESULT"
+start=$(head_of n-ar14)
+step T-71 n-ar14
+expect_code 3
+expect_has "OUTCOME needs-human archive "
+[ -s "$WTROOT/n-ar14/.autopilot/scope-violation" ] && ok || bad "the scope marker is gone: the rejected commits would be pushed"
+r=$(report_of); out=$(cat "$r" 2>/dev/null)
+expect_has "could not be rolled back"
+expect_not "rolled back 2 archive commit(s)"
+rm -f "$(git -C "$WTROOT/n-ar14" rev-parse --git-path index.lock)"
+conf
+
+name="in-mr archive: the report of a rollback never says the label sets the files aside, and never both rolled-back wordings"
+arch_wt n-ar15
+conf "archive = in-mr"
+scenario archscope2 "mkdir -p ai/specs
+$ARCH_SPEC
+echo '// sneaked' >> src/a.ts
+git add -f ai/specs/demo.md src/a.ts; git commit -q -m \"docs: merge the specs of \$C\"
+echo dirty > src/dirty.ts
+$ARCH_MOVE
+git commit -q -m \"chore: archive \$C\" -- ai/changes
+$ARCH_RESULT"
+step T-72 n-ar15
+conf
+expect_has "OUTCOME needs-human archive "
+r=$(report_of); out=$(cat "$r" 2>/dev/null)
+expect_has "rolled back"
+expect_not "Removing the label sets them aside"
+expect_not "The archive is rolled back"
+expect_not "a person decides what to keep"
+expect_not "stay on branch"
+
+name="in-mr archive: a refused seal commit — git's own words are in the reason, the branch is rolled back"
+arch_wt n-ar16
+conf "archive = in-mr"
+mkdir -p "$P/.git/hooks"
+printf '#!/bin/sh\ngrep -q "^Regent-Archive:" "$1" && { echo "HOOK-SAYS: archive subject refused" >&2; exit 1; }\nexit 0\n' > "$P/.git/hooks/commit-msg"; chmod +x "$P/.git/hooks/commit-msg"
+scenario archhook "mkdir -p ai/specs
+$ARCH_SPEC
+git add -f ai/specs/demo.md; git commit -q -m \"docs: merge the specs of \$C\"
+$ARCH_MOVE
+git commit -q -m \"docs: move \$C\"
+$ARCH_RESULT"
+start=$(head_of n-ar16)
+step T-73 n-ar16
+rm -f "$P/.git/hooks/commit-msg"
+conf
+expect_has "OUTCOME needs-human archive "
+expect_eq "$(head_of n-ar16)" "$start"
+r=$(report_of); out=$(cat "$r" 2>/dev/null)
+expect_has "git commit of the archive failed"
+expect_has "HOOK-SAYS: archive subject refused"
+
+name="a branch from a base that already holds the archive (a reopened issue) is not archived: no commit of its own carries it"
+mk n-ar17
+in_wt n-ar17 'mkchange n-ar18 Approved 2 2; verification n-ar18 PASS; mkdir -p ai/changes/archive; git mv ai/changes/n-ar18 ai/changes/archive/2026-11-16-n-ar18; git commit -qm "chore: archive n-ar18" -m "Regent-Archive: n-ar18"; git push -q origin HEAD:refs/heads/trunk'
+conf "archive = in-mr" "base_branch = trunk"
+git -C "$WTROOT/n-ar17" fetch -q origin
+git -C "$P" worktree add -q -b regent/n-ar18 "$WTROOT/n-ar18" origin/trunk 2>/dev/null; mkdir -p "$WTROOT/n-ar18/.autopilot"
+[ "$(nx n-ar18)" = propose ] && ok || bad "a fresh branch from a base with the archive: $(nx n-ar18), not propose"
+step T-74 n-ar18 --dry-run
+expect_not "archived in the MR"
+conf
+
 # ---------------------------------------------------------------- model routing (E15)
 # today_argv <change> <prompt>: the session's command line as it was before E15 — no --model, no --effort
 today_argv() {

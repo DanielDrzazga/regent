@@ -373,6 +373,7 @@ branches. Under the stages, at the end of the cycle rail, **On other branches** 
   and of every other **worktree** of the repository, read from its files on disk — so a change not committed yet
   in a worktree shows too, and a branch checked out in a worktree is read from there. Remote branches are not
   read and nothing is fetched. In LOCAL mode (`ai/` not versioned) branches carry no changes; only worktrees do.
+  A change already archived on its branch (`archive = in-mr` of the autopilot) is not active there: no ghost card.
 - **What.** Name, branch (`(worktree)` when read from one), `Status` of the proposal and done / all tasks of
   `tasks.md` — no stage, flag, next command or side panel, and no files on the board. A change on several
   branches is one card: the branch with the most tasks done, the others counted.
@@ -704,8 +705,16 @@ Every change shows what its work cost in Claude Code: the card a chip (`≈ $1.1
 Archive tab a cost, active time and Regent version per change — to compare changes and framework releases.
 
 `scripts/usage.sh` measures it from Claude Code's session transcripts
-(`~/.claude/projects/<project>/<session>.jsonl` and `<session>/subagents/`):
+(`~/.claude/projects/<project>/<session>.jsonl` and `<session>/subagents/`), one set per directory:
 
+- **Transcripts** — a project has more than one directory of them, all read: its own, one per live git worktree
+  (the exact name, so `app-2` is never `app`), and every directory named after a worktree of the
+  [autopilot](autopilot.md) — `<AP>/<project>-<checksum of the root>/wt/<worktree>` as Claude Code slugs it
+  (`REGENT_AUTOPILOT_HOME`, `CLAUDE_CONFIG_DIR`), which also covers worktrees that are gone, `_archive-<change>`
+  and `_triage`. A run from inside a worktree sees the same set (the root is the main worktree). The name of
+  a gone worktree, and of its `_archive-<change>`, counts as a change name, so its runs are attributed. One session id in
+  several directories is one session, from the newer file.
+  `REGENT_TRANSCRIPTS` stays one directory, used exactly — no worktree and no autopilot directory is added.
 - **Run** — a `/regent:<command>` whose arguments name a change, plus the session's prompts after it until
   the next `/regent:` command (answers, approvals). When the arguments name no change (`/regent:bugfix
   <description>`), the run belongs to the change directory its Write/Edit/Bash calls touched most; with none,
@@ -741,8 +750,11 @@ never 0. A session is parsed
 from its start again when its state does not fit its files: a transcript shorter than the part already read,
 replaced by another one, or a subagent transcript that is gone. A last line still being written is left for
 the next build. A parsed session stays there after Claude Code deletes its transcript (after ~30 days, `cleanupPeriodDays`).
+The stamp of the last parse is per directory (`usage-cache/.stamp` for the project's own, `.stamps/<directory>` for the others), so a new
+worktree directory is read from its oldest transcript and the listing of one does not stop at another's time; a cache of
+another version drops them all.
 The cache is per machine and outside the repo. The version records lie next to it,
-`~/.cache/regent/versions/<project>/<session>` (`<project>`: the name of the project's transcript directory),
+`~/.cache/regent/versions/<directory>/<session>` (`<directory>`: the name of the transcript directory the session is in),
 readable by the user only and written in every project, SDD or not, whatever the `dashboard` option: a few bytes per
 session start. At most once a day (the marker `versions/.pruned`) the hook deletes records older than 30 days, then
 the empty project directories; a run already parsed keeps its version in the cache, but a session parsed again
@@ -753,6 +765,10 @@ active time and no run start times, which with the commit author would be a per-
 then shows no active time for that archived change. LOCAL mode writes the full file and never commits it. A change
 without `usage.md` (not opted in, or moved to `ai/changes/archive/` by hand): the board shows its usage from the
 cache, and `usage.sh [--shared] <change> > …/usage.md` writes the file later, from the same cache.
+
+Not measured: the autopilot's rework and merge-conflict sessions run no `/regent:` command, so they are no run (as
+any session without one); and the runs of a removed worktree whose name Claude Code truncated count for a
+change only once the change is on disk in the root or in a live worktree. The autopilot directories are found from the project path as the runner saw it (its logical and physical forms): a runner that reached the project through another symlinked path than the board's writes under a checksum the board does not compute, and those runs are not found — use the same path, or set `REGENT_TRANSCRIPTS`.
 
 Everything runs in bash and awk on local files: it costs no tokens and no plan limit. The only model work is
 one short command in `/regent:archive`.

@@ -565,5 +565,103 @@ mkdir -p "$DP/.claude"; printf 'dir=docs/none\n' > "$DP/.claude/regent.conf"
 out=$(cd "$DP" && REGENT_TRANSCRIPTS="$XD" "$BASH" "$USAGE" --cache "$T/cache-dir" fix-sdd 2>&1); code=$?
 expect_code 2; expect_has 'ERROR no docs/none/ directory'
 
+# --- the transcripts of autopilot worktrees: the project's own directory, every live worktree's, and every directory
+# under <CLAUDE_CONFIG_DIR>/projects/ whose name starts with the slug of <AP>/<project>-<cksum of the root>/wt/ ---------------
+AR="$T/aproot"; ACC="$AR/cc"; AAP="$AR/ap"; AJ="$ACC/projects"; APROJ="$AR/proj"
+mkdir -p "$APROJ/ai/changes/a1" "$AJ" "$AAP"
+git -C "$APROJ" -c init.defaultBranch=main init -q 2>/dev/null
+touch "$APROJ/ai/changes/a1/proposal.md"; git -C "$APROJ" add ai; git -C "$APROJ" -c user.name=t -c user.email=t@t commit -qm init
+slug() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
+# the slug of <AP>/<project>-<cksum>/wt/ ($1: the AP directory)
+aprefixof() { slug "$1/proj-$(printf '%s\n' "$APROJ" | cksum | cut -d' ' -f1)/wt/"; }
+aprefix() { aprefixof "$AAP"; }
+# usage.sh of the autopilot fixture, from directory $1 (REGENT_TRANSCRIPTS is unset: the discovery is on)
+aus() { (cd "$1" && CLAUDE_CONFIG_DIR="$ACC" REGENT_AUTOPILOT_HOME="$AAP" "$BASH" "$USAGE" --cache "$2" "${@:3}" 2>&1); }
+# a session: directory, id, command, its arguments, time
+arun() { mkdir -p "$1"; { user p1 "<command-name>/regent:$3</command-name>\\\\n<command-args>$4</command-args>" "$5"
+  asst "msg_$2" claude-opus-5-5 "$5" high 10 0 0 0 5; } > "$1/$2.jsonl"; }
+APD="$AJ/$(aprefix)7-feat"; OWN="$AJ/$(slug "$APROJ")"
+arun "$OWN" own1 apply a1 2026-11-20T10:00:00.000Z
+arun "$APD" ap1 apply 7-feat 2026-11-20T11:00:00.000Z
+
+name="autopilot: the project's directory and the one of a worktree that is gone (none on disk) — both in --tsv"
+out=$(aus "$APROJ" "$AR/c1" --tsv); code=$?
+expect_code 0; expect_has "$(printf 'R\town1:p1\ta1\t/regent:apply\t')"; expect_has "$(printf 'R\tap1:p1\t7-feat\t/regent:apply\t')"
+name="autopilot: usage.sh 7-feat — the change is named by the worktree directory, exit 0"
+out=$(aus "$APROJ" "$AR/c1" 7-feat); code=$?
+expect_code 0; expect_has '| Runs | 1 |'
+
+name="autopilot: an _archive-<change> session is attributed to the change (one on disk, one not)"
+arun "$AJ/$(aprefix)-archive-a1" ar1 archive a1 2026-11-20T12:00:00.000Z
+arun "$AJ/$(aprefix)-archive-gone1" ar2 archive gone1 2026-11-20T12:30:00.000Z
+out=$(aus "$APROJ" "$AR/c1" --tsv); code=$?
+expect_has "$(printf 'R\tar1:p1\ta1\t/regent:archive\t')"; expect_has "$(printf 'R\tar2:p1\tgone1\t/regent:archive\t')"
+
+name="autopilot: a project whose path only starts with the same name (proj-2), another checksum — not counted"
+arun "$AJ/$(slug "$APROJ-2")" other1 apply a1 2026-11-20T13:00:00.000Z
+arun "$AJ/$(slug "$AAP/proj-1-wt-")9" other2 apply a1 2026-11-20T13:30:00.000Z
+out=$(aus "$APROJ" "$AR/c1" --tsv); code=$?
+expect_has "$(printf 'R\town1:p1\t')"; expect_not 'other1:'; expect_not 'other2:'
+
+name="autopilot: a live worktree — its slug is read, its change counted; the same from inside the worktree"
+git -C "$APROJ" worktree add -q "$AR/wt-x" -b wt-x 2>/dev/null; mkdir -p "$AR/wt-x/ai/changes/x1"
+arun "$AJ/$(slug "$AR/wt-x")" wx1 apply x1 2026-11-20T14:00:00.000Z
+out=$(aus "$APROJ" "$AR/c1" --tsv); code=$?
+expect_has "$(printf 'R\twx1:p1\tx1\t/regent:apply\t')"
+out=$(aus "$AR/wt-x" "$AR/c2" --tsv); code=$?
+expect_has "$(printf 'R\twx1:p1\tx1\t/regent:apply\t')"; expect_has "$(printf 'R\tap1:p1\t7-feat\t')"; expect_has "$(printf 'R\town1:p1\ta1\t')"
+
+name="autopilot: one session id in two directories — one R record, from the newer file"
+arun "$OWN" dup1 apply a1 2026-11-21T10:00:00.000Z
+arun "$APD" dup1 verify a1 2026-11-21T10:00:00.000Z
+touch -t 202611211000 "$OWN/dup1.jsonl"; touch -t 202611211100 "$APD/dup1.jsonl"
+out=$(aus "$APROJ" "$AR/c3" --tsv); code=$?
+[ "$(printf '%s\n' "$out" | grep -c '^R	dup1:')" = 1 ] && ok || bad "dup1 is not one run"
+expect_has "$(printf 'R\tdup1:p1\ta1\t/regent:verify\t')"
+
+name="autopilot: a cache whose stamp is newer than the worktree transcripts — they still appear"
+XCC="$AR/xcc"; XAP="$AR/xap"; mkdir -p "$XCC/projects" "$XAP"
+arun "$XCC/projects/$(slug "$APROJ")" st1 apply a1 2026-11-22T10:00:00.000Z
+xus() { (cd "$APROJ" && CLAUDE_CONFIG_DIR="$XCC" REGENT_AUTOPILOT_HOME="$XAP" "$BASH" "$USAGE" --cache "$AR/c4" --tsv 2>&1); }
+out=$(xus); expect_has "$(printf 'R\tst1:p1\t')"
+sleep 1
+XAPD="$XCC/projects/$(aprefixof "$XAP")8-old"
+arun "$XAPD" st2 apply 8-old 2026-11-22T11:00:00.000Z; touch -t 202611221100 "$XAPD/st2.jsonl"
+out=$(xus); expect_has "$(printf 'R\tst2:p1\t8-old\t')"; expect_has "$(printf 'R\tst1:p1\t')"
+[ -f "$AR/c4/.stamp" ] && ok || bad "the project's own stamp is not .stamp"
+[ -f "$AR/c4/.stamps/${XAPD##*/}" ] && ok || bad "no per-directory stamp for the worktree directory"
+
+name="autopilot: the version record of the worktree directory (versions/<directory name>/<session>) is used"
+mkdir -p "$HOME/.cache/regent/versions/${APD##*/}"
+{ user v1 '<command-name>/regent:apply</command-name>\\n<command-args>7-feat</command-args>' 2026-11-16T10:00:00.000Z
+  skill v1 /Users/x/_Private/regent/skills/apply 2026-11-16T10:00:00.100Z
+  asst msg_vv1 claude-opus-5-5 2026-11-16T10:01:00.000Z high 10 0 0 0 1; } > "$APD/ver1.jsonl"
+printf '%s\t1.8.0\n' "$E0940" > "$HOME/.cache/regent/versions/${APD##*/}/ver1"
+out=$(aus "$APROJ" "$AR/c5" --tsv); code=$?
+expect_has "$(printf 'R\tver1:v1\t7-feat\t/regent:apply\t1.8.0\tver1\t')"
+
+name="autopilot: REGENT_TRANSCRIPTS is an exact override — the worktree directories are ignored"
+out=$(cd "$APROJ" && CLAUDE_CONFIG_DIR="$ACC" REGENT_AUTOPILOT_HOME="$AAP" REGENT_TRANSCRIPTS="$OWN" "$BASH" "$USAGE" --cache "$AR/c6" --tsv 2>&1); code=$?
+expect_has "$(printf 'R\town1:p1\t')"; expect_not 'ap1:'; expect_not 'wx1:'
+
+name="autopilot: incremental parse over several directories = parse from the start"
+AX="$AR/inc"; AINC="$AR/c-inc"; AFULL="$AR/c-full"
+OWN2="$AX/cc/projects/$(slug "$APROJ")"; AP2="$AX/cc/projects/$(aprefixof "$AX/ap")3-a"
+atsv() { (cd "$APROJ" && CLAUDE_CONFIG_DIR="$AX/cc" REGENT_AUTOPILOT_HOME="$AX/ap" "$BASH" "$USAGE" --cache "$1" --tsv 2>&1); }
+asame() {
+  inc=$(atsv "$AINC"); rm -rf "$AFULL"; full=$(atsv "$AFULL"); out=$(printf 'incremental:\n%s\nfrom the start:\n%s' "$inc" "$full")
+  [ "$inc" = "$full" ] && ok || bad "$1: incremental differs from a parse from the start"
+  for f in "$AFULL"/*.tsv; do cmp -s "$f" "$AINC/${f##*/}" || { bad "$1: ${f##*/} differs from a parse from the start"; return; }; done
+  ok
+}
+arun "$OWN2" i1 apply a1 2026-11-23T10:00:00.000Z; arun "$AP2" i2 apply 3-a 2026-11-23T10:30:00.000Z
+# the first files are older than the first parse by whole seconds: `ls -t` of busybox has no finer order
+touch -t 202611231000 "$OWN2/i1.jsonl" "$AP2/i2.jsonl"
+asame "first parse"
+asst msg_i1b claude-opus-5-5 2026-11-23T10:05:00.000Z high 20 0 0 0 7 >> "$AP2/i2.jsonl"
+arun "$AP2" i3 verify 3-a 2026-11-23T11:00:00.000Z; arun "$OWN2" i4 verify a1 2026-11-23T11:30:00.000Z
+asame "appended and new sessions in both directories"
+asame "nothing appended"
+
 echo "usage tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

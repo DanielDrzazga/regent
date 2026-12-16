@@ -106,7 +106,8 @@ shadow_next() {
       else SHADOW_WHY="shadow: $L_SPEC (waiting for $L_APPROVED)"; return 1; fi ;;
     approve) NEXT=apply ;;
     apply) if [ "$applies" -lt "$n" ]; then NEXT=apply; else NEXT=verify; fi ;;
-    verify) NEXT=deliver ;;
+    verify) if [ "$CFG_ARCHIVE" = in-mr ]; then NEXT=archive; else NEXT=deliver; fi ;;   # in-mr: the archive session, then the MR
+    archive) NEXT=deliver ;;
     deliver) SHADOW_WHY="shadow: delivered (the MR would be open)"; return 1 ;;
     *) SHADOW_WHY="shadow: $last (a person would decide)"; return 1 ;;
   esac
