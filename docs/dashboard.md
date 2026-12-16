@@ -423,6 +423,13 @@ object carries its path (`"conf"`) and the strip names it.
   the issue's last `PICK` line, `apply` with its task number; a `spec-review` is followed by `approve` once the issue
   has `regent-approved`; a delivered issue drops out). Titled *for tonight* while the window is open or the next one
   starts today.
+- **Waiting for you · N** (the *human* state, a filled node) — after *Stopped* and before the window: the last live
+  tick found nothing else to run (`idle`) and `human.tsv` ([autopilot.md](autopilot.md#what-waits-for-you)) holds N
+  items that wait for a person (`needs-human`, `failed`, a Draft proposal to approve, a `Blocked by` line that names
+  nothing, a parked archive). Not in shadow mode. In every other state the detail adds *· N waiting for you*. Below the
+  strip a block lists the items — kind, the issue (a link only for an `https` address), title, why, what to do, since
+  when — and, folded, the informational ones: *blocked* by another issue and *in review* (an open MR, an open archive
+  MR); the fold stays as it was left when the page refreshes.
 - **The `autopilot` tag** after the name of a card — and of a change on another branch, where autopilot's worktrees
   show — that autopilot works on: a worktree `<project>-<checksum>/wt/<change>` of this machine, or a change name that
   starts with the issue key of a `TICK` line in the strip (`picked=`, as `select.sh` names a change: `<key>-<slug>`).
@@ -432,8 +439,19 @@ object carries its path (`"conf"`) and the strip names it.
 autopilot's own `scripts/autopilot/config.sh` and `limits.sh` in a subshell (`config_load`, `in_window`,
 `window_bounds`, `limits_check`, `_ledger_sums`, `_snap_read` — jq; without jq no snapshot) and reads `STOP`, the
 lock's `owner`, `wt/`, `ticks.log`, `shadow/<project>-<checksum>/shadow.log` and `state.tsv` as they are. Read-only
-and offline: no tracker call, no `claude`, no probe, nothing written to the autopilot home. A snapshot (`--export`)
+and offline: no tracker call, no `claude`, no probe, nothing written to the autopilot home — `human.tsv` and `archive.parked` of the project (what the last tick left; `attn_header`, `attn_items` of `scripts/autopilot/attention.sh`) become `"human"`. A snapshot (`--export`)
 leaves it out: it is the state of this machine, not of the project. Every text of it reaches the page through `esc()`.
+
+### Two versions, one board
+
+Two plugin versions may build the same board directory (a session on an older checkout, a schedule job of another
+install). `scripts/lib/regent-version.sh` reads a plugin's version; `dashboard.sh` writes `<board>/.writer` (version,
+tab, plugin root) with every build. A build of an **older** version than the one in `.writer` — when that root still
+exists and is another one — leaves the board alone: a hook exits silently with 0, a manual build prints an `INFO` line
+and the board's path and exits 0, `--watch` skips each round. `--force` builds anyway. The home page has its own
+`.writer`. `data.js` carries `"writer"` (the version); when an older version rebuilds a board that already has a
+`.writer`, the next build of the newer version marks `data.js` with `"older"` and the page shows *An older Regent
+version writes this board* for 24 hours (a plain upgrade from before 2.3.0 shows nothing).
 
 ## Columns
 
@@ -846,7 +864,8 @@ release, so a machine without network gets them too.
   HTML (data in `data.js`, escaped by the page), the shadow plan (the last window, the next step per issue), an invalid
   config, no `autopilot` in a snapshot, a hook build, a project with `dir = sdd` (`sdd/autopilot.conf` read and named,
   `ai/autopilot.conf` ignored there); no tracker or `claude` call (fakes on PATH), nothing written to the autopilot
-  home.
+  home. The human.tsv part: the rows reach `data.js` as `"human"` (only an `https` url kept), also in a hook build, nothing written, no tracker call.
+- `scripts/tests/autopilot-attention.test.sh` and `scripts/tests/regent-version.test.sh` — `human.tsv` (the readers, the writers, the archive MR in review) and the version reader; the `.writer` cases are in `dashboard.test.sh`.
 - `scripts/tests/dashboard-lib.test.js` — the page's logic in `templates/dashboard-lib.js`, with fixtures:
   the card from a summary, field parsing, tasks per layer, the over-budget chip of card and panel, verification runs, every stage and flag, health, preflight and the one chip of both, the stale archive, overlap, usage, the full-text search (with the preflight lines),
   the Insights aggregation (median and p90, the minimum for a version comparison, outliers) and its SVG (well-formed, escaped, inside the view box),
@@ -855,7 +874,7 @@ release, so a machine without network gets them too.
   (`projectSummary`: columns, Your move ranked, cost), the editor, ticket and commit links (`editorLink`, `ticketHref`,
   `commitHref`: every editor, a Windows path, encoding, a pattern, key or hash that is refused),
   the autopilot strip (`autopilotState` in the gate's order and against the clock, `autopilotTick`, `autopilotMeter`,
-  `autopilotOn`, `autopilotStrip`: escaped, the shadow plan present and absent),
+  `autopilotOn`, `autopilotStrip`: escaped, the shadow plan present and absent; `autopilotHuman`, the *human* state, `autopilotYou`, `olderNote`),
   markdown and its HTML escaping, the source lines of its blocks (`md` with a first line, `blockAt`), and what depends on the clock — the live run, the last activity, idle days and the sort, the tab
   title and icon, local time — with the time and the zone given by the test.
 - `scripts/tests/usage.test.sh` — `usage.sh`: runs, tokens and cost from fixture transcripts, and the

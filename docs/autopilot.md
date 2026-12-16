@@ -114,7 +114,10 @@ In this order; the commands run in the project root. `${CLAUDE_PLUGIN_ROOT}` is 
    token (it must `list` this project's issues), the bot account and the server-side protection of the base branch,
    the sandbox ([Commands](#commands)), and two things that otherwise park every step: the autopilot home under a
    `.claude/` directory (Claude Code denies every write there — set `REGENT_AUTOPILOT_HOME` elsewhere) and a git
-   exclude that ignores `ai/` (a global excludes file counts — the skills could not commit a new artifact).
+   exclude that ignores `ai/` (a global excludes file counts — the skills could not commit a new artifact), and
+   two `WARN`s: `allowed_tools` without `Bash(mkdir:*)` while `archive` is on, and an installed [schedule job](#scheduling)
+   (launchd plist or systemd unit, of the project or of `schedule install --all`) that runs another `autopilot.sh` than
+   the one running `doctor` — a plugin update moves the plugin, so `schedule install` again.
 6. **The labels.** Create the opt-in label (`regent`, or what `label` says) on the tracker — a person sets it. The
    runner creates its own `regent-*` labels the first time it needs one; create `regent-approved` yourself if
    people should find it in the label picker before that ([Labels](#labels-and-what-a-person-does)).
@@ -157,6 +160,7 @@ renames only the opt-in.
 | `regent`             | opted in, in the queue                                 | person | sets it on an issue written by an allowed author; it stays as the opt-in marker                                                     |
 | `regent-working`     | claimed; a comment names the host and the branch       | runner | nothing — the runner removes it                                                                                                      |
 | `regent-needs-human` | parked; the comment holds the questions or the error   | runner | answers in a comment (or fixes the branch), then **removes the label** → back to the queue; comments after the question go to the next step as answers; uncommitted files the session left are set aside on the host first ([steps](#steps)) |
+| `regent-why:<category>` | why the issue carries `regent-needs-human`: `question` (an answer is needed), `tools` (denied tools: widen `allowed_tools`), `rule` (a [park rule](#park-rules): scope or dependencies), `rework` (`rework.max_rounds` reached), `split` (a [split proposal](#large-issues) waits) | runner | reads it in the issue list — the list shows labels, not comments — and opens the issue for the to-do; it is removed with `regent-needs-human` (by the runner, or at the next tick when a person removed that one) |
 | `regent-spec-review` | `autonomy = spec`: the Draft proposal is in a draft MR | runner | reviews `ai/changes/<change>/` in the draft MR and adds `regent-approved` to accept it; to reject it, removes the opt-in label and closes the draft MR (there is no revise round yet) |
 | `regent-approved`    | the person accepted the proposal (or a `[DB]` task)    | person | sets it to accept; the runner removes it at the `approve` step                                                                      |
 | `regent-spec`        | this issue stops at the Draft proposal ([per issue](#per-issue)) | person | sets it to see the spec first even when `autonomy = mr`; beside `regent-auto` it wins                                     |
@@ -174,6 +178,35 @@ An issue is **runnable** when it has the opt-in label, an author in `allowed_aut
 its `Blocked by:` lines name is closed ([dependencies between issues](#dependencies-between-issues)) — an issue in
 `regent-review` comes back only for a [rework round](#review-and-ci-feedback). Removing the
 opt-in label takes an issue out of the queue at the next tick (work in flight stays on its branch).
+
+### What waits for you
+
+A parked issue says why in three places. The label `regent-why:<category>` (the table above; one per park, GitHub, GitLab,
+Trello and Jira alike — the `label` call creates it like the other labels) is what the tracker's issue list shows. The
+park comment starts with one headline line, `**Regent autopilot needs you** — <the reason in one line>. **To do:** <what
+to do>.`, then a blank line and the text it always had (`Regent autopilot: needs a person (…)`, the report, the last
+Bash commands). And `<project>-<checksum>/human.tsv` — what the [board](dashboard.md#autopilot) and a status read
+without asking the tracker. A tick rewrites it (a temporary file in the same directory, then `mv`; never in shadow mode,
+`select --print`, the morning report or a hook): at each park, from the list it reads for the queue (also before it ends
+outside its window), and at its end.
+
+```
+#regent-human<TAB>1<TAB><at><TAB><qat><TAB><idle>
+<kind><TAB><key><TAB><step><TAB><since><TAB><reason><TAB><to-do><TAB><url><TAB><title>
+```
+
+`at` is the write, `qat` the last queue a tick read, `idle` is 1 when that tick found nothing else to run (exit 10,
+nothing picked; 0 after a step, a park or the limits, unchanged after exit 2 and 11). A row per issue, one line each
+(no tab or newline, at most 160 bytes, `-` for empty), `kind` one of: `needs-human`, `failed`, `approve` (a Draft
+waiting for `regent-approved`) and `blocked-unknown` (a `Blocked by` line that names no issue, itself or a cycle) —
+these wait for a person and are counted — and `blocked` (it waits for another issue) and `review` (an MR is open),
+which do not; the same for `archive-review`, the open archive MR (`archive = mr`: the runner knows its url from opening it; the row goes when a tick sees the change gone from `<SDD directory>/changes/` on the base or the `-archive` branch gone from `origin`, as far as the last fetch says — no tracker call). A parked change in `archive.parked` is a row of kind `archive` unless its issue has one. A row the file
+did not know (parked on another host, or by a person) takes its reason from the local report, else `-`
+("see the issue"), and no notification; a row whose label is gone is dropped. `url` is only ever an `https` link.
+
+`regent-why:<category>` follows the park: a second park in another category replaces the label (one call); when a
+person removes `regent-needs-human`, the next tick removes the stale category label (one call, only then); `/regent
+retry`, `/regent abandon` and a split remove it with the other labels.
 
 ### Type and priority
 
@@ -628,7 +661,7 @@ The judgement is the normal one ([steps](#steps)), with this expected state: `ai
 copy, since the script reads the change under `ai/changes/`). `advanced` → push and the MR `docs: archive <change>`:
 the History row(s) the session added and the retrospective line as the description, with the
 [audit log](#audit-log) block; the worktree removed. `needs-human` or `failed` → the change goes to
-`<project>-<checksum>/archive.parked` (no further try) and, on GitHub and GitLab, the issue whose number starts the
+`<project>-<checksum>/archive.parked` (no further try; a line `change<TAB>epoch<TAB>outcome<TAB>reason<TAB>issue key`, the last two optional) and, on GitHub and GitLab, the issue whose number starts the
 change name gets the report as a comment and `regent-needs-human`. Archive it yourself (`/regent:archive <change>` on a
 branch from the base, merged through an MR), or fix the cause and delete the change's line from `archive.parked`. An
 attempt (`retry`) keeps the worktree: the next tick goes on with it; an earlier session that moved the change but left
@@ -1087,7 +1120,7 @@ the [ledger](#limits) `ledger.tsv` (with `ledger.pruned`, the day of the last pr
 `ledger.tsv.pruning` and `ledger.prune.lock`), `limit-until`, `ticks.log` (one [`TICK` line](#tick) per tick, after the
 tick's `PICK` line; an `MR <key> <draft|ready> <url>` line when the runner opens an MR, a `REPORT` line per
 [morning report](#the-morning-report), a `TRIAGE <key> <outcome> spent=<usd>` line per [`triage <key>`](#triage), an `ALL` line per [`tick --all`](#several-projects-on-one-machine) with `*` as the project), `all.lock` and `schedule-all.log` of `tick --all`, `reports/<project>-<date>.md`, the last probe's `probe.jsonl` /
-`probe.log` and, per project, `<project>-<checksum>/` (the lock, the worktrees `wt/<change>`, `done/` with the
+`probe.log` and, per project, `<project>-<checksum>/` (the lock, the worktrees `wt/<change>`, [`human.tsv`](#what-waits-for-you), `archive.parked`, `done/` with the
 `.autopilot/` of delivered issues, `schedule.log`, the report marker `report.last` and `report-issue`),
 `shadow/<project>-<checksum>/` ([shadow mode](#trying-it-without-risk)), `audit/<project>-<checksum>/<key>.jsonl` (the
 [audit log](#audit-log) of each issue) and `cursor/<project>-<checksum>/` (the
@@ -1265,13 +1298,15 @@ model's good behavior:
   resets git's credential helpers there, so the model can reach neither the tracker nor the remote. The tracker adapters pass the token to `curl` on its stdin, never on a
   command line, and mask it in errors. Every tracker call and every push is the runner's.
 - **The tools.** `permission_mode = dontAsk` with `allowed_tools` (default: the file tools, `Task`, and `Bash` for
-  `make`, `git`, `npm`, `ls`, `cat`, `wc`, `head`, `tail`, `grep`, `sort`, `diff` — text tools that run no other
+  `make`, `git`, `npm`, `ls`, `cat`, `wc`, `head`, `tail`, `grep`, `sort`, `diff`, `mkdir` — text tools that run no other
   program; not `sed` or `find`, whose `e` flag and `-exec` would run any command past the list, and no interpreter
   such as `python3`) — every other call is denied, and a step whose result lists denied
   calls is parked (`denials = warn`: not when it advanced and ended `DONE` — [steps](#steps)). There is no network
   tool, and a `git push` from a session would find neither the network
   (only `isolation.network` hosts) nor `~/.ssh` or the bot's credential ([isolation](#isolation)). Widen `allowed_tools` with the project's own test and build commands
-  only; `bypassPermissions` turns all of this off.
+  only; `bypassPermissions` turns all of this off. `mkdir` makes directories and runs nothing else; the archive
+  session needs `mkdir -p <SDD>/changes/archive` — with `archive` not `off` and no `Bash(mkdir:*)` in `allowed_tools`,
+  `doctor` prints a `WARN` naming the key (a project that wrote its own `allowed_tools` before 2.3.0 has to add it).
 - **What a step may write**, **what parks a change**, **what the server refuses** and **what the session can read
   or reach** — the four sections below; **what it ran** — the [audit log](#audit-log).
 
@@ -2276,6 +2311,7 @@ Paging (GitHub, GitLab): `per_page=100&page=n` until a page has fewer items than
 | `scripts/autopilot/limits.sh`   | sourced: the snapshot, the ledger, `limit-until`, the probe — how many USD the next step may cost (`limits_remaining_usd`)  |
 | `scripts/autopilot/step.sh`     | sourced: the [step runner](#steps) — the worktree, the next step from disk, the [model route](#model-routing), the `claude -p` session (killed by the timeout or the kill switch), the judgement, `approve` |
 | `scripts/autopilot/select.sh`   | sourced: the [tick](#tick) — the queue, the estimates and the choice, the claim, the answers, the push, the MR and the labels of each outcome, the [rework rounds](#review-and-ci-feedback) |
+| `scripts/autopilot/attention.sh` | sourced: [what waits for you](#what-waits-for-you) — `human.tsv`, the park headline, the `regent-why:<category>` labels |
 | `scripts/autopilot/commands.sh` | sourced: the `/regent` [comment commands](#controlling-autopilot-from-the-tracker) — the cursor per issue, each command's effect and reply |
 | `scripts/autopilot/queue.sh`    | sourced: shaping the queue — the [Blocked by lines](#dependencies-between-issues): the parser, the cached keys, the filter; the [split](#large-issues) of a large issue: the SPLIT PROPOSAL parser, the child issues; the [idle chores](#idle-chores) `stale` and `dependency-update` |
 | `scripts/autopilot/shadow.sh`   | sourced: [shadow mode](#trying-it-without-risk) — the shadow state and ledger, the next shadow step, `shadow-report`, `shadow-reset`, `estimates` |
