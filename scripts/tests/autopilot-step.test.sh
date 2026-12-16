@@ -200,7 +200,7 @@ grep -qF -- '-p /regent:propose t-1-demo — unattended; the request is in .auto
   || { out=$(cat "$T/claude.calls"); bad "claude args"; }
 grep -qF -- '--max-budget-usd 3.00' "$T/claude.calls" && ok || bad "budget flag"
 ROOT=$(cd "$HERE/../.." && pwd)
-grep -qF -- "--allowedTools Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(regent-sdd-check:*),Bash(bash $ROOT/scripts/sdd-check.sh:*) --permission-prompts none" "$T/claude.calls" && ok \
+grep -qF -- "--allowedTools Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(mkdir:*),Bash(regent-sdd-check:*),Bash(bash $ROOT/scripts/sdd-check.sh:*) --permission-prompts none" "$T/claude.calls" && ok \
   || { out=$(cat "$T/claude.calls"); bad "allowedTools without the sdd-check grants"; }
 
 name="sdd-check grants follow REGENT_AUTOPILOT_PLUGIN_DIR and are added to a user's own allowed_tools"
@@ -1173,7 +1173,7 @@ conf
 # today_argv <change> <prompt>: the session's command line as it was before E15 — no --model, no --effort
 today_argv() {
   printf '%s\0' -p "$2" --output-format stream-json --verbose --permission-mode dontAsk \
-    --allowedTools "Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(regent-sdd-check:*),Bash(bash $ROOT/scripts/sdd-check.sh:*)" \
+    --allowedTools "Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(mkdir:*),Bash(regent-sdd-check:*),Bash(bash $ROOT/scripts/sdd-check.sh:*)" \
     --permission-prompts none --max-budget-usd 3.00 --settings "$WTROOT/$1/.autopilot/settings.json"
 }
 argv_line() { tr '\0' ' ' < "$T/claude.argv" 2>/dev/null; }

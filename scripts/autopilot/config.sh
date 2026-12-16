@@ -118,7 +118,7 @@ base_branch|str|
 branch_prefix|nonempty|regent/
 setup_cmd|str|
 permission_mode|enum:manual,acceptEdits,plan,auto,dontAsk,bypassPermissions|dontAsk
-allowed_tools|str|Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*)
+allowed_tools|str|Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(mkdir:*)
 protected_paths|globs|.gitlab-ci.yml,.github/**,Dockerfile*,docker-compose*.yml,.env*,.claude/**,ai/autopilot.conf,ai/docs/**,**/migrations/**
 dependencies|enum:park,allow|park
 dependency_manifests|globs|package.json,requirements*.txt,pyproject.toml,go.mod,pom.xml,build.gradle*,Cargo.toml,composer.json,Gemfile

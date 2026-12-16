@@ -116,7 +116,7 @@ expect_has "limits.five_hour_stop_outside = 40"
 expect_has "limits.snapshot_max_age = 900"
 expect_has "budget.per_step_usd = 8"
 expect_has "branch_prefix = regent/"
-expect_has "allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*)"
+expect_has "allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(mkdir:*)"
 expect_has "model = "
 defaults=$out
 
@@ -490,6 +490,31 @@ conf "tracker = trello" "tracker.project = b0ard" "archive = in-mr"
 run "$(at 0 23 0)" doctor
 expect_has "OK archive: in-mr — /regent:archive on the change branch before the MR"
 good_conf "git.push_url = https://git.example.com/acme/app.git"
+
+name="doctor: archive on and allowed_tools without Bash(mkdir:*) → WARN naming the key; with it, or archive = off, no WARN"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = in-mr" "allowed_tools = Read,Write,Edit,Bash(git:*)"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "allowed_tools has no Bash(mkdir:*)"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = mr"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_not "allowed_tools has no Bash(mkdir:*)"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = off" "allowed_tools = Read,Write,Edit,Bash(git:*)"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_not "allowed_tools has no Bash(mkdir:*)"
+good_conf "git.push_url = https://git.example.com/acme/app.git"
+
+name="doctor: the installed schedule job runs another plugin path → WARN; this plugin's path → OK; none installed → silent"
+run "$(at 0 23 0)" doctor
+expect_not "schedule job"
+SU="$T/userhome/.config/systemd/user"; mkdir -p "$SU"
+PID_=$(cd "$P" && basename "$(pwd)")-$(cd "$P" && pwd | cksum | cut -d' ' -f1)
+printf '[Service]\nExecStart="/bin/bash" "/old/cache/regent/2.2.0/scripts/autopilot.sh" tick\n' > "$SU/regent-autopilot-$PID_.service"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "WARN  schedule job $SU/regent-autopilot-$PID_.service runs /old/cache/regent/2.2.0/scripts/autopilot.sh, not this plugin"
+printf '[Service]\nExecStart="/bin/bash" "%s" tick\n' "$(cd "$HERE/.." && pwd)/autopilot.sh" > "$SU/regent-autopilot-$PID_.service"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "OK schedule job $SU/regent-autopilot-$PID_.service runs this plugin"
+rm -f "$SU/regent-autopilot-$PID_.service"
 
 name="doctor: model routing — the keys that are set, with the A/B pointer"
 good_conf "git.push_url = https://git.example.com/acme/app.git" "model = opus" "model.S = sonnet" "effort.verify = high"

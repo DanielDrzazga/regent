@@ -856,6 +856,35 @@ _doctor_archive() {
   esac
 }
 
+# _doctor_tools: archive on and allowed_tools without Bash(mkdir:*) (or a bare Bash) — the archive session runs
+# `mkdir -p <SDD>/changes/archive` and would be denied; a WARN naming the key
+_doctor_tools() {
+  [ "$CFG_ARCHIVE" != off ] || return 0
+  case ",$CFG_ALLOWED_TOOLS," in
+    *",Bash(mkdir:*),"*|*",Bash,"*|*",Bash(*),"*) return 0 ;;
+  esac
+  warn "archive = $CFG_ARCHIVE but allowed_tools has no Bash(mkdir:*) — the archive session creates $SD/changes/archive with mkdir and would be denied; add Bash(mkdir:*) to allowed_tools in $CONFIG_FILE"
+}
+
+# _doctor_schedule: an installed schedule job (a launchd plist or systemd unit of this project, or of `schedule install
+# --all`) runs the autopilot.sh path written when it was installed — a plugin update moves the plugin, so a job that
+# runs another path than this script is a WARN (schedule install again). The loop and a crontab line leave no file
+_doctor_schedule() {
+  local f p
+  _sched_vars 15
+  for f in "$SCH_PLIST" "$SCH_UNIT_DIR/$SCH_UNIT.service" "$HOME/Library/LaunchAgents/com.regent.autopilot.all.plist" \
+           "$SCH_UNIT_DIR/regent-autopilot-all.service"; do
+    [ -f "$f" ] || continue
+    case "$f" in
+      *.plist) p=$(sed -n 's#^[[:space:]]*<string>\(.*autopilot\.sh\)</string>[[:space:]]*$#\1#p' "$f" | head -n 1 | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g') ;;
+      *) p=$(sed -n 's/^ExecStart=.*"\([^"]*autopilot\.sh\)".*$/\1/p' "$f" | head -n 1 | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g' -e 's/%%/%/g' -e 's/\$\$/$/g') ;;
+    esac
+    [ -n "$p" ] || continue
+    if [ "$p" = "$SCH_SCRIPT" ]; then ok "schedule job $f runs this plugin"
+    else warn "schedule job $f runs $p, not this plugin ($SCH_SCRIPT) — run 'autopilot.sh schedule install' again"; fi
+  done
+}
+
 cmd_doctor() {
   local errors=0 warnings=0 t r cfg_ok=1 pf
   ok()   { echo "OK $*"; }
@@ -917,6 +946,8 @@ EOF
     _doctor_git
     _doctor_routing
     _doctor_archive
+    _doctor_tools
+    _doctor_schedule
   fi
 
   r=OK; [ "$warnings" -gt 0 ] && r=WARN; [ "$errors" -gt 0 ] && r=ERROR

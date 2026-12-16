@@ -91,7 +91,7 @@ base_branch =                   # empty → the remote's default branch
 branch_prefix = regent/         # every autopilot branch starts with it
 setup_cmd =                     # run once in a new worktree, e.g. npm ci
 permission_mode = dontAsk       # manual | acceptEdits | plan | auto | dontAsk | bypassPermissions
-allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*)
+allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(mkdir:*)
 # never written by a session (a hook blocks the write, the runner's diff check parks the step): comma-separated
 # globs from the worktree root — ** any depth, * within one segment, a glob without / matches the file name anywhere;
 # left out, the ai/ of the default below is the SDD directory
