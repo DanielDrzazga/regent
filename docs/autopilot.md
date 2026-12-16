@@ -202,7 +202,7 @@ waiting for `regent-approved`) and `blocked-unknown` (a `Blocked by` line that n
 these wait for a person and are counted — and `blocked` (it waits for another issue) and `review` (an MR is open),
 which do not; the same for `archive-review`, the open archive MR (`archive = mr`: the runner knows its url from opening it; the row goes when a tick sees the change gone from `<SDD directory>/changes/` on the base or the `-archive` branch gone from `origin`, as far as the last fetch says — no tracker call). A parked change in `archive.parked` is a row of kind `archive` unless its issue has one. A row the file
 did not know (parked on another host, or by a person) takes its reason from the local report, else `-`
-("see the issue"), and no notification; a row whose label is gone is dropped. `url` is only ever an `https` link.
+("see the issue"), and no [notification](#notifications); a row whose label is gone is dropped. `url` is only ever an `https` link.
 
 `regent-why:<category>` follows the park: a second park in another category replaces the label (one call); when a
 person removes `regent-needs-human`, the next tick removes the stale category label (one call, only then); `/regent
@@ -314,6 +314,61 @@ GitLab: new issues are created without it; on GitHub: outside the project). On G
 is an ERROR naming the token's permission, a project without that single-select field an ERROR naming
 `github.status_field`.
 
+## Notifications
+
+A night's park waits until someone opens the board. `notify.command` tells you at the moment it happens: when a tick
+parks an issue (`regent-needs-human` or `regent-failed`), it runs your command once. Off when the key is empty (the
+default); `doctor` prints `OK notify: off (notify.command empty)`, or `OK notify: <first word> on every new park (from conf|env)` — only the
+first word, a `WARN` when it is not on `PATH` or not executable; the rest of the command is never printed, and `doctor`
+never runs it.
+
+The command is a shell snippet (`bash -c`). The issue arrives as arguments and as environment variables, never inside
+the text of the snippet, so a title or a reason with quotes and `$(…)` is only data:
+
+| Argument | Variable | Content |
+| -------- | -------- | ------- |
+| `$1` | `REGENT_NOTIFY_KEY` | the issue key |
+| `$2` | `REGENT_NOTIFY_STEP` | the step that parked (`propose`, `apply`, `verify`, `rework`, `triage`, `archive`; `-` when unknown) |
+| `$3` | `REGENT_NOTIFY_OUTCOME` | `needs-human` or `failed` |
+| `$4` | `REGENT_NOTIFY_REASON` | the reason in one line (at most 160 bytes), the first question of the park |
+| `$5` | `REGENT_NOTIFY_URL` | the issue's `https` link, `-` without one |
+| — | `REGENT_NOTIFY_TODO` | what to do, as the park comment says |
+| — | `REGENT_NOTIFY_PROJECT`, `REGENT_NOTIFY_HOST` | the project's directory name, the host of the tick |
+
+It runs in the project root, with stdin from `/dev/null`, and without the runner's secrets (`REGENT_TRACKER_TOKEN`, the
+Trello key, the Jira email, the git token, `ANTHROPIC_API_KEY`, the webhook of the report) and the Claude login — the
+variables a `git commit` of the runner does not get either. Its output is discarded: nothing it prints is logged.
+A tick waits for it for at most `REGENT_NOTIFY_TIMEOUT` seconds (default 30; no `timeout` command needed) and then ends it.
+`ticks.log` gets one line per call, `NOTIFY <key> <kind> ok`, `NOTIFY <key> <kind> failed exit=<n>` or `NOTIFY <key>
+<kind> timeout`; a failure also prints `WARN  notify.command failed for <key> (…)` — and changes nothing else: the park
+stands, the tick's exit code is the same.
+
+**Once per park.** The notification goes with a park this runner made, when the issue was not already a row of
+[`human.tsv`](#what-waits-for-you): the next tick that finds it still parked is silent; when a person removes the label
+and the issue parks again, it notifies again. An issue first seen in the tracker's list with the label (parked on another
+host, or by a person) is not announced. Shadow mode never notifies.
+
+**Where to set it.** `notify.command` of `ai/autopilot.conf` — that file is committed, so a command that holds a secret
+(a topic URL with a token, a password) does not belong there. `REGENT_NOTIFY_COMMAND` in the env file
+(`~/.config/regent/autopilot.env`, or the project's own under `autopilot.d/`) wins over the conf when it is set and is
+local to the machine. A secret the notification needs goes in the same file (`NTFY_TOPIC=…`), not in the command: the env
+file's names are exported to the tick, so the notification sees them (the runner's own secrets, listed above, are stripped) — and so do the step sessions, so use a topic you can rotate. A `#` after a space starts a comment in the conf: write
+a command that needs one in a script.
+
+An [ntfy](https://ntfy.sh) push to a phone, as a script `~/bin/regent-ntfy.sh` and `REGENT_NOTIFY_COMMAND=~/bin/regent-ntfy.sh "$@"` (with `NTFY_TOPIC=…` beside it):
+
+```bash
+#!/usr/bin/env bash
+# $1 key · $2 step · $3 kind · $4 reason · $5 url
+curl -fsS -m 10 -H "Title: Regent: $3 on $1 ($2)" -H "Click: $5" -d "$4" "https://ntfy.sh/$NTFY_TOPIC"
+```
+
+A mail through the machine's `mail` command, in the conf (no secret in it):
+
+```ini
+notify.command = printf '%s\n\n%s\n%s\n' "$4" "$REGENT_NOTIFY_TODO" "$5" | mail -s "Regent: $3 on $1 ($REGENT_NOTIFY_PROJECT)" you@example.com
+```
+
 ## Controlling autopilot from the tracker
 
 Without a shell on the machine that runs autopilot, two controls work from the tracker
@@ -407,7 +462,7 @@ decided. `max_size` (S, M, L) is the largest proposal autopilot finishes alone.
   parameters (`REGENT_AUTOPILOT_MAX_SIZE`): a larger proposal is not self-approved in `mr` and the issue is parked.
 - `propose` runs with `--type bugfix` or `--type refactor` for those types (`--type` of `/regent:propose`).
 
-`autopilot.sh status` lists each runnable issue with its type, effective autonomy and size ceiling. A careful start
+`autopilot.sh status --tracker` lists each runnable issue with its type, effective autonomy and size ceiling. A careful start
 — only bugs, only small ones, to the MR:
 
 ```ini
@@ -951,7 +1006,7 @@ token (`OK REGENT_TRACKER_TOKEN set (from <file>)`), and warns about a name that
 | Command | What it does |
 | --- | --- |
 | `tick --all` | the tick above |
-| `status --all` | the projects file, the global lock, the kill switch, the budgets in force; per project its `status` and its candidate; then `order now` — the candidates as `tick --all` would take them |
+| `status --all` | the projects file, the global lock, the kill switch, the budgets in force; per project its `status --tracker` and its candidate; then `order now` — the candidates as `tick --all` would take them |
 | `report --all [--window YYYY-MM-DD]` | one [morning report](#the-morning-report) with a section per project (each project's own report, one heading level down). The automatic report after a window stays per project, delivered by each project's own `report` key |
 | `schedule print\|install\|remove --all [--every MIN]` | one OS job for all projects: launchd label `com.regent.autopilot.all`, systemd units `regent-autopilot-all.{service,timer}`, running `autopilot.sh tick --all` with no working directory; its output in `<autopilot home>/schedule-all.log`; `REGENT_AUTOPILOT_PROJECTS` goes into the job's environment when set. `install --all` warns about a single project's job that is still installed — remove it, or that project ticks twice |
 
@@ -1092,8 +1147,9 @@ In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`
 | `audit verify <key> [<sha256>]` | checks a delivery's [audit checksum](#audit-log): without a checksum the one in the `Log: sha256` line of the branch's newest MR (Trello, Jira: pass it); its `.sums` record, the stored log's first `<bytes>` bytes, and — the MR read — the MR's summary against the log's | 0, 1 a `MISMATCH`, no log or no record, 2 usage, config or tracker error |
 | `estimates` | per command, size and model, the estimate at pick time against the actual spend of live ticks; `SUGGEST …` for a ratio outside 0.7–1.5 over ≥ 5 samples of the routed model, with the `estimate.*` key to set ([calibration](#calibrating-the-estimates)) | 0, 2 on a config error |
 | `limits` | the three layers of the [limits](#limits): the snapshot (age, both windows with the reset time in local time) or `snapshot: none`, the ledger sums of the last 5 h and 7 days against the budgets, `remaining: $<usd> (reason: …)`, then `expire: <off\|fit\|step> — …` ([the expiring window](#the-expiring-window)); runs no probe | 0, 2 on a config error     |
-| `status` | enabled, autonomy, mode, the phase now (`window`, `outside`, `off`), the current or next window, the kill switch, the lock holder; then (the tracker's `list`) each runnable issue `issue <key>: type=<t> autonomy=<spec\|mr> max_size=<S\|M\|L> [(in flight)] — <title>` ([per issue](#per-issue)) and `runnable issues: <n> (…)`; a failed `list` is one line, not an error | 0, 2 on a config error     |
-| `status --all` | the projects file, the global lock, the kill switch, the budgets in force; each project's `status` and candidate; the order of the candidates now — two tracker `list` calls per project (one for `status`, one for `select --print`), no cache: it runs on demand, and that is cheap next to any rate limit | 0, 2 an invalid projects file |
+| `status` | offline, from files only — no tracker call: a `state:` line (the label and detail of the [board](dashboard.md#autopilot)'s strip: `Stopped`, `Waiting for you · N`, `Waiting for the window`, `Limits`, `Shadow`, `Working`), enabled, autonomy, mode, the phase now (`window`, `outside`, `off`), the current or next window, the kill switch, the lock holder; `limits:` (the snapshot and the ledger, no probe); `waiting for you (N) — as of <time>:` with a row per issue `<key> <kind> <step> since <date> — <reason>` and under it `→ <what to do> <url>`, then `blocked (n):` and `in review (n):` ([what waits for you](#what-waits-for-you): `human.tsv` of the last live tick, `archive.parked`); without `human.tsv`: `waiting for you: unknown — no tick has read the tracker yet`; the last line points to `status --tracker` | 0, 2 on a config error     |
+| `status --tracker` | the lines of the old `status` — enabled, autonomy, mode, the phase, the window, the kill switch, the lock holder — then (the tracker's `list`) each runnable issue `issue <key>: type=<t> autonomy=<spec\|mr> max_size=<S\|M\|L> [(in flight)] — <title>` ([per issue](#per-issue)) and `runnable issues: <n> (…)`; a failed `list` is one line, not an error | 0, 2 on a config error     |
+| `status --all` | the projects file, the global lock, the kill switch, the budgets in force; each project's `status --tracker` and candidate; the order of the candidates now — two tracker `list` calls per project (one for `status --tracker`, one for `select --print`), no cache: it runs on demand, and that is cheap next to any rate limit | 0, 2 an invalid projects file |
 | `step <key> <change> [--approved] [--type <t>] [--autonomy <spec\|mr>] [--tasks <n>] [--size <S\|M\|L>] [--issue <file>] [--dry-run]` | one [cycle step](#steps) of issue `<key>` in its worktree, by hand — no window check, no tracker call, no push; `--type`: propose's `--type` (bugfix, refactor) and the size ceiling `max_size.<type>`; `--autonomy` only lowers `autonomy`; `--size`: the size of the [model route](#model-routing) (default the `Size:` of tasks.md, else M); `OUTCOME <outcome> <step> <report-file>`; `--dry-run` prints the worktree, the next step, the session budget (`budget: $x (per_step …, remaining …, task left …)`), the route (`route: model … · effort …`) and the command line and runs nothing | 0 advanced, `approve`, `spec-review`, `deliver` · 3 `needs-human`, `failed`, `retry` · 12 limits · 11 kill switch (also `stopped`) or locked · 2 usage, config, worktree |
 | `triage <key> [--post]` | the read-only [triage](#triage) of one issue on demand — also with `triage = off` and an issue that already has a `size:*` label; prints the session's lines, the result JSON, `OUTCOME <advanced\|needs-human\|failed\|limit\|stopped> triage <report>` and `TRIAGE <key> <outcome> spent=<usd>` (also in `ticks.log`); nothing on the tracker unless `--post` (labels and comment exactly as a tick) | 0 ready · 3 not ready or failed · 12 limits · 11 kill switch or locked · 2 usage, config, shadow mode, a key outside the queue |
 | `stop`   | sets the kill switch `~/.cache/regent/autopilot/STOP` — every tick exits 11 until `resume`; a running session is killed within 30 s (outcome `stopped`, no attempt counted)                                                                                  | 0                          |
@@ -2105,7 +2161,7 @@ merge) and `conflicts` (park, session) — [staying current](#staying-current); 
 [archive](#archive); `split` (off, propose, auto) — [large issues](#large-issues);
 `effort` and the [model routing](#model-routing) keys `effort.<S|M|L|propose|apply|verify|rework>` (empty, low, medium,
 high, xhigh, max), `model.<S|M|L|propose|apply|verify|rework>` (any text; all 14 empty by default);
-`idle.chores` (a comma list of stale, dependency-update; may be empty) and `idle.every_days` (a whole number ≥ 1) —
+`notify.command` (any text; empty = off — [notifications](#notifications)), `idle.chores` (a comma list of stale, dependency-update; may be empty) and `idle.every_days` (a whole number ≥ 1) —
 [idle chores](#idle-chores); `status.todo`, `status.working` (default `Doing,In Progress`), `status.review` (default
 `Review,In Review,Code Review`) and `status.parked` (default `Blocked,On Hold`): empty, `off`, or a comma list of ids or
 names without an empty item (an empty item is an ERROR) — [Task status](#task-status), read on every tracker (on GitHub
@@ -2312,6 +2368,7 @@ Paging (GitHub, GitLab): `per_page=100&page=n` until a page has fewer items than
 | `scripts/autopilot/step.sh`     | sourced: the [step runner](#steps) — the worktree, the next step from disk, the [model route](#model-routing), the `claude -p` session (killed by the timeout or the kill switch), the judgement, `approve` |
 | `scripts/autopilot/select.sh`   | sourced: the [tick](#tick) — the queue, the estimates and the choice, the claim, the answers, the push, the MR and the labels of each outcome, the [rework rounds](#review-and-ci-feedback) |
 | `scripts/autopilot/attention.sh` | sourced: [what waits for you](#what-waits-for-you) — `human.tsv`, the park headline, the `regent-why:<category>` labels |
+| `scripts/autopilot/notify.sh`    | sourced: [notifications](#notifications) — `notify_park` runs `notify.command` once for a new park (arguments and `REGENT_NOTIFY_*`, no secrets, a timeout), `notify_command` |
 | `scripts/autopilot/commands.sh` | sourced: the `/regent` [comment commands](#controlling-autopilot-from-the-tracker) — the cursor per issue, each command's effect and reply |
 | `scripts/autopilot/queue.sh`    | sourced: shaping the queue — the [Blocked by lines](#dependencies-between-issues): the parser, the cached keys, the filter; the [split](#large-issues) of a large issue: the SPLIT PROPOSAL parser, the child issues; the [idle chores](#idle-chores) `stale` and `dependency-update` |
 | `scripts/autopilot/shadow.sh`   | sourced: [shadow mode](#trying-it-without-risk) — the shadow state and ledger, the next shadow step, `shadow-report`, `shadow-reset`, `estimates` |
