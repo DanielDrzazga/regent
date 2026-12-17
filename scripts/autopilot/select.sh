@@ -344,6 +344,8 @@ select_queue() {
   : > "$TICK_TMP/updated"; : > "$TICK_TMP/open.keys"
   # the whole list for split_child: a child is admitted when its parent epic is in this list
   printf '%s\n' "$list" > "$TICK_TMP/list.queue"
+  # what waits for a person (attention.sh): the rows of the labels in this list → human.tsv
+  attn_list "$list"
   while IFS="$TAB" read -r key author labels created title updated native; do
     [ -n "$key" ] || continue
     # every listed issue is open: a blocker among them needs no state call (queue.sh blk_filter)
@@ -409,11 +411,11 @@ _answers() {
       }
       return o
     }
-    NF >= 3 { n++; a[n] = $1; t[n] = $2; b[n] = $3; if ($3 ~ /^Regent autopilot: needs a person/) last = n }
+    NF >= 3 { n++; a[n] = $1; t[n] = $2; b[n] = $3; if ($3 ~ /^(\*\*Regent autopilot needs you\*\*|Regent autopilot: needs a person)/) last = n }
     END {
       if (!last) exit
       for (i = last + 1; i <= n; i++) {
-        if (b[i] ~ /^Regent autopilot/ || b[i] ~ /^[a-z-]+ (done|did not advance) · /) continue
+        if (b[i] ~ /^(\*\*)?Regent autopilot/ || b[i] ~ /^[a-z-]+ (done|did not advance) · /) continue
         if (b[i] ~ /^[ \t]*\/regent [a-z-]+[ \t]*(\\n|$)/) continue   # a /regent command (commands.sh), not an answer
         if (seen != "" && t[i] <= seen) continue
         printf "## %s, %s\n\n%s\n\n", a[i], t[i], unesc(b[i]); newest = t[i]
@@ -505,7 +507,7 @@ _sync_fetch() {
   [ -z "${SYNC_FETCHED:-}" ] || return 0
   SYNC_FETCHED=1
   { shadow_on || _print_pure; } && return 0
-  git fetch -q origin < /dev/null 2>/dev/null || echo "WARN  git fetch origin failed — the base and branch refs may be old" >&2
+  git fetch -q --prune origin < /dev/null 2>/dev/null || echo "WARN  git fetch origin failed — the base and branch refs may be old" >&2
 }
 
 # _sync_due <key> <labels> <title>: 0 when an issue in regent-review (no rework round due) gets a sync — sync_base =
@@ -565,8 +567,13 @@ _rework_start() {
   PICK_CHANGE=${RW_BRANCH#"$CFG_BRANCH_PREFIX"}; TICK_KEY=$key
   worktree_path "$PICK_CHANGE"
   if [ "$RW_ROUNDS" -ge "$CFG_REWORK_MAX_ROUNDS" ]; then
-    _post "$key" "Regent autopilot: rework.max_rounds ($CFG_REWORK_MAX_ROUNDS) reached on branch \`$BRANCH\` — the review goes on with a person (more rounds: raise rework.max_rounds in $CONFIG_FILE, then remove \`$L_NEEDS\`)." || return 2
-    trk label "$key" "-$L_REWORK" "+$L_NEEDS" || return 2
+    attn_prepare needs-human rework "" "rework.max_rounds ($CFG_REWORK_MAX_ROUNDS) reached on branch $BRANCH"
+    _post "$key" "$ATTN_HEAD
+
+Regent autopilot: rework.max_rounds ($CFG_REWORK_MAX_ROUNDS) reached on branch \`$BRANCH\` — the review goes on with a person (more rounds: raise rework.max_rounds in $CONFIG_FILE, then remove \`$L_NEEDS\`)." || return 2
+    # shellcheck disable=SC2086
+    trk label "$key" "-$L_REWORK" "+$L_NEEDS" $ATTN_WHY || return 2
+    attn_park "$key" needs-human rework
     TICK_OUTCOME=needs-human; return 3
   fi
   st=$(trk mr-status "$BRANCH") || { echo "ERROR tracker mr-status failed for $BRANCH"; return 2; }
@@ -798,13 +805,18 @@ _triage_act() {
         return 0
       fi
       qs=$(jq -r '.questions | to_entries[] | "\(.key + 1). \(.value | gsub("[\r\n\t]+"; " ") | .[0:300])"' "$j" 2>/dev/null)
-      _post "$key" "Regent autopilot: needs a person (\`triage\`) — answer in a comment below, then remove the \`$L_NEEDS\` label.
+      attn_prepare needs-human question "" "triage: $(printf '%s\n' "$qs" | head -n 1 | sed 's/^[0-9]*\. //')"
+      _post "$key" "$ATTN_HEAD
+
+Regent autopilot: needs a person (\`triage\`) — answer in a comment below, then remove the \`$L_NEEDS\` label.
 
 $line
 
 ## NEEDS HUMAN
 $qs" || return 2
-      trk label "$key" "+size:$size" "+$L_NEEDS" || return 2
+      # shellcheck disable=SC2086
+      trk label "$key" "+size:$size" "+$L_NEEDS" $ATTN_WHY || return 2
+      attn_park "$key" needs-human triage
       return 3 ;;
     failed)
       printf '%s\t%s\n' "$key" "$(ap_now)" >> "$(project_dir)/triage-failed"
@@ -841,7 +853,7 @@ _archive_parked() { awk -F '\t' -v c="$1" '$1 == c { f = 1 } END { exit !f }' "$
 # _archive_refresh: at most once per ARCHIVE_EVERY seconds — fetch, mr-merged, the changes still to archive into
 # <dir>/archive.queue (change <TAB> merged-at); a failed mr-merged keeps the old queue and is tried next tick
 _archive_refresh() {
-  local d now last base out br at c n=0
+  local d now last base out br at c k n=0
   # select --print reads the queue as the last tick left it
   _print_pure && return 0
   d=$(_archive_dir); mkdir -p "$d"
@@ -862,6 +874,11 @@ _archive_refresh() {
     git cat-file -e "origin/$base:$SD/changes/$c/proposal.md" 2>/dev/null || continue
     # an archive branch on the remote: its archive MR is open (or was closed by a person)
     git show-ref -q --verify "refs/remotes/origin/$CFG_BRANCH_PREFIX$c-archive" && continue
+    # a merged issue is closed by the tracker, but regent-review stays: take it off once, when the change is first queued
+    k=$(_archive_key "$c")
+    if [ -n "$k" ] && ! shadow_on && ! awk -F '\t' -v c="$c" '$1 == c { f = 1 } END { exit !f }' "$d/archive.queue" 2>/dev/null; then
+      trk label "$k" "-$L_REVIEW" > /dev/null 2>&1 || true
+    fi
     printf '%s\t%s\n' "$c" "$at" >> "$d/archive.queue.tmp"; n=$((n + 1))
   done <<EOF
 $out
@@ -950,20 +967,27 @@ _archive_act() {
       _archive_drop "$c"
       _remove_worktree
       echo "INFO archive of $c: ${MR_URL:-branch $BRANCH pushed}"
+      attn_archive_mr "$c" "${MR_URL:--}"
       return 0 ;;
     none) _archive_drop "$c"; _remove_worktree; return 0 ;;
     retry) return 3 ;;
     limit) return 12 ;;
     stopped) return 11 ;;
     needs-human|failed)
-      printf '%s\t%s\t%s\n' "$c" "$(ap_now)" "$outcome" >> "$(project_dir)/archive.parked"
-      _archive_drop "$c"
       key=$(_archive_key "$c")
+      ATTN_ARG=$c attn_prepare needs-human archive "$report" "archive of $c after its merge ($outcome): $(attn_reason "$report")"
+      # change, epoch, outcome, reason, issue key: attn_items reads them (a row of the issue wins over this one)
+      printf '%s\t%s\t%s\t%s\t%s\n' "$c" "$(ap_now)" "$outcome" "$ATTN_REASON" "$key" >> "$(project_dir)/archive.parked"
+      _archive_drop "$c"
       if [ -n "$key" ]; then
-        _post "$key" "Regent autopilot: needs a person (\`archive\` of $c after its merge, branch \`$BRANCH\`) — archive it yourself with \`/regent:archive $c\` on a branch from the base, or fix what the report says and remove the line \`$c\` from \`$(project_dir)/archive.parked\` for autopilot to try again.
+        _post "$key" "$ATTN_HEAD
+
+Regent autopilot: needs a person (\`archive\` of $c after its merge, branch \`$BRANCH\`) — archive it yourself with \`/regent:archive $c\` on a branch from the base, or fix what the report says and remove the line \`$c\` from \`$(project_dir)/archive.parked\` for autopilot to try again.
 
 $(cat "$report" 2>/dev/null)$(_audit_tail "$c")" || return 2
-        trk label "$key" "+$L_NEEDS" || return 2
+        # shellcheck disable=SC2086
+        trk label "$key" "+$L_NEEDS" $ATTN_WHY || return 2
+        attn_park "$key" needs-human archive
       else
         echo "INFO archive of $c parked ($outcome) — $(head -n 3 "$report" 2>/dev/null | tr '\n' ' ')"
       fi
@@ -1027,7 +1051,7 @@ host_last() {
       l = first($3)
       if (l ~ /^Regent autopilot: started on /) { h = l; sub(/^Regent autopilot: started on /, "", h); sub(/,.*$/, "", h) }
       if (l ~ /^Regent autopilot: `\/regent /) next
-      if (l ~ /^Regent autopilot/ || l ~ /^[a-z-]+ (done|did not advance) · /) { last = l; t = $2 }
+      if (l ~ /^(\*\*)?Regent autopilot/ || l ~ /^[a-z-]+ (done|did not advance) · /) { last = l; t = $2 }
     }
     END { if (last != "") printf "on %s: %s (%s)", (h != "" ? h : "another host"), substr(last, 1, 120), t }'
 }
@@ -1223,10 +1247,16 @@ select_act() {
       if [ -s "$WT/.autopilot/scope-violation" ]; then echo "INFO not pushed: the step wrote outside its profile"
       elif _held; then :
       else push_branch || echo "WARN the branch was not pushed"; fi
-      _post "$key" "Regent autopilot: needs a person (\`$step\`, branch \`$BRANCH\`) — answer in a comment below, then remove the \`$L_NEEDS\` label.
+      # the headline (what and what to do) first, the category as a label: the issue list shows why (attention.sh)
+      attn_prepare needs-human "$(attn_cat "$report")" "$report"
+      _post "$key" "$ATTN_HEAD
+
+Regent autopilot: needs a person (\`$step\`, branch \`$BRANCH\`) — answer in a comment below, then remove the \`$L_NEEDS\` label.
 
 $(cat "$report" 2>/dev/null)$(_audit_tail "$key")" || return 2
-      trk label "$key" "-$L_WORKING" "+$L_NEEDS" || return 2
+      # shellcheck disable=SC2086
+      trk label "$key" "-$L_WORKING" "+$L_NEEDS" $ATTN_WHY || return 2
+      attn_park "$key" needs-human "$step"
       return 3 ;;
     failed)
       _held || push_branch || echo "WARN the branch was not pushed"
@@ -1234,12 +1264,14 @@ $(cat "$report" 2>/dev/null)$(_audit_tail "$key")" || return 2
 
 $(cat "$report" 2>/dev/null)$(_audit_tail "$key")" || return 2
       trk label "$key" "-$L_WORKING" "+$L_FAILED" || return 2
+      attn_prepare failed question "$report"; attn_park "$key" failed "$step"
       return 3 ;;
     spec-review)
       desc="$TICK_TMP/mr.md"; _desc_spec "$c" "$key" > "$desc"; _audit_mr "$key" "$desc" draft
       _open_mr draft "Draft: $PICK_TITLE" "$desc" || { echo "ERROR the draft MR failed — the next tick tries again"; return 3; }
       _post "$key" "Regent autopilot: the Draft proposal is ready for review — ${MR_URL:-branch \`$BRANCH\`}. Add the \`$L_APPROVED\` label to accept it.$(_aside)" || return 2
       trk label "$key" "-$L_WORKING" "+$L_SPEC" || return 2
+      attn_prepare approve question "$report" "the Draft proposal is ready for review"; attn_park "$key" approve "$step"
       return 0 ;;
     deliver)
       desc="$TICK_TMP/mr.md"; _desc_deliver "$c" "$key" > "$desc"; _audit_mr "$key" "$desc" ready

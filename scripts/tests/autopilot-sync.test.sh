@@ -369,7 +369,7 @@ tick
 expect_code 3
 expect_has "OUTCOME needs-human sync"
 expect_eq "$(calls)" 0
-expect_eq "$(labels_of 7)" "regent,regent-needs-human"
+expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-why:question"
 comments_of 7 | grep -q 'conflicts (conflicts = park)' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
 comments_of 7 | grep -q '^- `src/a.ts`$' && ok || bad "the file not listed"
 expect_eq "$(git -C "$WTROOT/$W" status --porcelain)" ""
@@ -533,7 +533,7 @@ tick
 expect_code 3
 expect_has "PICK 7 sync"
 expect_has "OUTCOME needs-human sync"
-expect_eq "$(labels_of 7)" "regent,regent-needs-human"
+expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-why:question"
 name="… parked: skipped while regent-needs-human"
 tick
 expect_has "SKIP 7 regent-needs-human"
@@ -621,7 +621,7 @@ base_change src/a.ts "$(printf 'export const a = 3;\n\nexport const z = 0;')"
 tick
 expect_code 3
 expect_has "OUTCOME needs-human sync"
-expect_eq "$(labels_of 7)" "regent,regent-needs-human"
+expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-why:question"
 comments_of 7 | grep -q '^- `src/a.ts`$' && ok || bad "the conflict file not listed: $(comments_of 7 | tail -n 1)"
 git -C "$WTROOT/$W" rev-parse -q --verify MERGE_HEAD >/dev/null && bad "merge still in progress" || ok
 origin_has "ai/changes/$W/proposal.md" && ok || bad "the pushed branch is not un-archived"

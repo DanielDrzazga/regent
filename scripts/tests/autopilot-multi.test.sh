@@ -72,7 +72,7 @@ elif [ "$method" = POST ] && [[ $path =~ ^/issues/([0-9]+)/labels$ ]]; then
   upd --arg k "${BASH_REMATCH[1]}" --slurpfile d "$data" '(.issues[] | select(.key == $k) | .labels) |= (. + $d[0].labels | unique)'
   body='[]'
 elif [ "$method" = DELETE ] && [[ $path =~ ^/issues/([0-9]+)/labels/(.+)$ ]]; then
-  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
+  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]//%3A/:}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
   body='[]'
 elif [ "$method" = POST ] && [[ $path =~ ^/issues/([0-9]+)/comments$ ]]; then
   upd '.clock += 1'; t=$(jq -r '1794830400 + .clock | todate' "$S")
@@ -467,6 +467,8 @@ expect_code 0
 expect_has "PICK 1 propose est=4.00 remaining=100.00 size=M type=feature autonomy=mr max_size=M expire=step"
 expect_has "CANDIDATE"
 [ -e "$H/expire.used" ] && bad "a prepare half wrote the marker" || ok
+name="… the prepare half leaves a human.tsv with idle = 0 (a candidate was found)"
+awk -F '\t' 'NR == 1 { exit !($5 == "0") }' "$H"/alpha-*/human.tsv && ok || bad "no human.tsv with idle 0 after the prepare half: $(cat "$H"/alpha-*/human.tsv 2>&1)"
 name="… the winner's run half writes one marker; one step in all"
 all
 expect_code 0
@@ -568,7 +570,7 @@ expect_has "## Regent autopilot · alpha · window"
 expect_has "## Regent autopilot · beta · window"
 
 name="tick, status, report keep working in a project without --all"
-ap "$S/alpha" status
+ap "$S/alpha" status --tracker
 expect_code 0
 expect_has "issue 1: type=feature"
 
@@ -610,7 +612,7 @@ expect_eq "$(tokens_of alpha)" tok-alpha
 expect_eq "$(tokens_of beta)" tok-beta
 name="… a project without its own file takes the global token"
 rm -f "$S/autopilot.d/beta.env"; : > "$S/curl.log"
-apf "$S/beta" status
+apf "$S/beta" status --tracker
 expect_eq "$(tokens_of beta)" tok-global
 
 # ================================================================== a project with its own SDD directory

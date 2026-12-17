@@ -50,6 +50,7 @@ cat > "$T/bin/curl" <<'EOF'
 out=/dev/stdout; w=""
 while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; -w) w=$2; shift ;; esac; shift; done
 url=$(sed -n 's/^url = "\(.*\)"$/\1/p')
+[ -z "${FAKE_CURL_LOG:-}" ] || echo "CALL $url" >> "$FAKE_CURL_LOG"
 st=200
 case "$url" in
   */rest/api/[23]/myself) printf '{"accountId":"acc-bot","name":"regent-bot"}' > "$out" ;;
@@ -100,6 +101,7 @@ bad() { fail=$((fail + 1)); echo "FAIL [$name] $1"; printf '%s\n' "$out" | sed '
 expect_code() { [ "$code" -eq "$1" ] && ok || bad "exit code $code, expected $1"; }
 expect_has()  { printf '%s\n' "$out" | grep -qF -- "$1" && ok || bad "missing from output: $1"; }
 expect_not()  { if printf '%s\n' "$out" | grep -qF -- "$1"; then bad "unexpected in output: $1"; else ok; fi; }
+expect_eq()   { [ "$1" = "$2" ] && ok || bad "expected '$2', got '$1'"; }
 LOCK="$H/proj-$(cd "$P" && pwd | cksum | cut -d' ' -f1)/lock"
 
 # --- config ----------------------------------------------------------------------------------------------
@@ -116,7 +118,7 @@ expect_has "limits.five_hour_stop_outside = 40"
 expect_has "limits.snapshot_max_age = 900"
 expect_has "budget.per_step_usd = 8"
 expect_has "branch_prefix = regent/"
-expect_has "allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*)"
+expect_has "allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(mkdir:*)"
 expect_has "model = "
 defaults=$out
 
@@ -450,6 +452,92 @@ expect_has "next window: 2026-11-18 22:00 - 2026-11-19 07:00"
 # --- doctor ----------------------------------------------------------------------------------------------
 good_conf() { conf "enabled = true" "tracker = github" "tracker.project = acme/app" "allowed_authors = alice" "base_branch = main" "$@"; }
 
+# --- status, offline (what waits for a person) -----------------------------------------------------------
+# a fixture snapshot of a live tick (human.tsv) and archive.parked; the fake curl logs every call it gets
+PD=$(dirname "$LOCK"); CURL_LOG="$T/curl.calls"; export FAKE_CURL_LOG="$CURL_LOG"
+TAB=$(printf '\t')
+STAT_NOW=$(at 1 3 0)         # Tue 03:00, inside the window of Monday night
+hrow() { printf '%s\n' "$@" | tr '|' '\t'; }
+write_human() {   # write_human <idle>: the header (written 02:30) and the rows
+  mkdir -p "$PD"
+  { printf '#regent-human\t1\t%s\t%s\t%s\n' "$(( STAT_NOW - 1800 ))" "$(( STAT_NOW - 600 ))" "$1"
+    hrow "needs-human|7|apply|$(( STAT_NOW - 7200 ))|Which database?|answer in a comment on the issue, then remove \`regent-needs-human\`|https://github.com/acme/app/issues/7|Add storage"
+    hrow "failed|8|verify|$(( STAT_NOW - 3600 ))|the verify step failed twice|read the last comment and the report, then remove \`regent-failed\` to try again|https://github.com/acme/app/issues/8|Fix login"
+    hrow "blocked|3|-|$(( STAT_NOW - 5400 ))|blocked by 7|nothing: it waits for the issue it is blocked by|-|Needs storage"
+    hrow "review|4|-|$(( STAT_NOW - 900 ))|-|review and merge the MR|https://github.com/acme/app/pull/4|Add ping"
+    hrow "archive-review|5-old|archive|$(( STAT_NOW - 400 ))|the archive MR is open|review and merge the archive MR|https://github.com/acme/app/pull/9|docs: archive 5-old"
+  } > "$PD/human.tsv"
+  printf '6-done\t%s\tparked\tarchive session failed\t-\n' "$(( STAT_NOW - 10000 ))" > "$PD/archive.parked"
+}
+
+name="status: offline by default — the state line (the strip's label), the limits, what waits for you with reason and to-do, blocked, in review; no tracker call"
+good_conf "git.push_url = https://git.example.com/acme/app.git"
+rm -rf "$PD"; : > "$CURL_LOG"; write_human 1
+run "$STAT_NOW" status; expect_code 0
+expect_has "state: Waiting for you · 3 — nothing else to run · 2 in review"
+[ "$(printf '%s\n' "$out" | sed -n 1p)" = "state: Waiting for you · 3 — nothing else to run · 2 in review" ] && ok || bad "the state line is not the first line"
+expect_has "enabled: true"
+expect_has "lock: free"
+expect_has "limits: ok — remaining"
+expect_has "waiting for you (3) — as of 2026-11-17 02:30:"
+expect_has "  7 needs-human apply since 2026-11-17 01:00 — Which database?"
+expect_has "      → answer in a comment on the issue, then remove \`regent-needs-human\` https://github.com/acme/app/issues/7"
+expect_has "  8 failed verify since 2026-11-17 02:00 — the verify step failed twice"
+expect_has "  6-done archive archive since 2026-11-17 00:13 — archive session failed"
+expect_has "blocked (1):"
+expect_has "  3 since 2026-11-17 01:30 — blocked by 7"
+expect_has "in review (2):"
+expect_has "  4 — Add ping https://github.com/acme/app/pull/4"
+expect_has "  5-old — docs: archive 5-old https://github.com/acme/app/pull/9"
+expect_has "runnable issues: autopilot.sh status --tracker (asks the tracker)"
+expect_not "issue 7:"
+expect_eq "$(grep -c '^CALL' "$CURL_LOG")" 0
+
+name="status: the same fixture with a tick that was not idle — Working, with the waiting count appended"
+write_human 0
+run "$STAT_NOW" status; expect_code 0
+expect_has "state: Working — one step per tick while the window is open · 3 waiting for you"
+expect_eq "$(grep -c '^CALL' "$CURL_LOG")" 0
+
+name="status: without human.tsv, waiting for you is unknown and says how to ask the tracker (archive.parked alone still counts)"
+rm -f "$PD/human.tsv" "$PD/archive.parked"
+run "$STAT_NOW" status; expect_code 0
+expect_has "state: Working — one step per tick while the window is open"
+expect_has "waiting for you: unknown — no tick has read the tracker yet (status --tracker asks it)"
+expect_not "waiting for you ("
+expect_eq "$(grep -c '^CALL' "$CURL_LOG")" 0
+
+name="status: no lock directory and no state at all — nothing on stderr"
+rm -rf "$PD"
+err=$(cd "$P" && env HOME="$T/userhome" PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_AUTOPILOT_ENV="$ENVF" REGENT_AUTOPILOT_NOW="$STAT_NOW" "$BASH" "$AP" status 2>&1 >/dev/null)
+out=$err; expect_eq "$err" ""
+
+name="status: stopped, outside the window and shadow follow the same rule as the board"
+touch "$H/STOP"; printf 'stopped by test\n' > "$H/STOP"
+run "$STAT_NOW" status; expect_has "state: Stopped — stopped by test · autopilot.sh resume removes it"
+rm -f "$H/STOP"
+run "$(at 1 12 0)" status; expect_has "state: Waiting for the window — opens at 22:00"
+conf "enabled = false"
+run "$STAT_NOW" status; expect_has "state: Stopped — enabled = false in ai/autopilot.conf"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "mode = shadow"
+write_human 1
+run "$STAT_NOW" status; expect_has "state: Shadow — each tick logs what it would do and writes nothing else · 3 waiting for you"
+good_conf "git.push_url = https://git.example.com/acme/app.git"
+run "$(at 1 12 0)" status
+expect_has "state: Waiting for you · 3 — nothing else to run · window opens at 22:00 · 2 in review"
+
+name="status --tracker: the first lines and the runnable issues, which ask the tracker (a call is made); no state or waiting lines"
+printf "REGENT_TRACKER_TOKEN=tok-status\n" > "$ENVF"; chmod 600 "$ENVF"
+: > "$CURL_LOG"
+run "$STAT_NOW" status --tracker; expect_code 0
+expect_has "enabled: true"
+expect_has "runnable issues: 0 (0 skipped, 0 of a foreign author)"
+expect_not "state:"
+expect_not "waiting for you"
+[ "$(grep -c '^CALL' "$CURL_LOG")" -ge 1 ] && ok || bad "status --tracker made no tracker call"
+run "$STAT_NOW" status --bogus; expect_code 2
+rm -rf "$PD"; unset FAKE_CURL_LOG
+
 name="doctor: a complete fixture → RESULT: OK"
 good_conf "git.push_url = https://git.example.com/acme/app.git"
 printf '# secrets\nREGENT_TRACKER_TOKEN=tok-secret-123\nREGENT_GIT_TOKEN=tok-git-456\n' > "$ENVF"
@@ -489,6 +577,69 @@ expect_has "WARN  archive = mr needs merge requests (github|gitlab) — nothing 
 conf "tracker = trello" "tracker.project = b0ard" "archive = in-mr"
 run "$(at 0 23 0)" doctor
 expect_has "OK archive: in-mr — /regent:archive on the change branch before the MR"
+good_conf "git.push_url = https://git.example.com/acme/app.git"
+
+name="doctor: archive on and allowed_tools without Bash(mkdir:*) → WARN naming the key; with it, or archive = off, no WARN"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = in-mr" "allowed_tools = Read,Write,Edit,Bash(git:*)"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "allowed_tools has no Bash(mkdir:*)"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = mr"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_not "allowed_tools has no Bash(mkdir:*)"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = off" "allowed_tools = Read,Write,Edit,Bash(git:*)"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_not "allowed_tools has no Bash(mkdir:*)"
+good_conf "git.push_url = https://git.example.com/acme/app.git" "archive = mr" "allowed_tools = Read, Write ,Bash(git:*), Bash(mkdir:*)"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_not "allowed_tools has no Bash(mkdir:*)"
+good_conf "git.push_url = https://git.example.com/acme/app.git"
+
+name="doctor: the installed schedule job runs another plugin path → WARN; this plugin's path → OK; none installed → silent"
+run "$(at 0 23 0)" doctor
+expect_not "schedule job"
+SU="$T/userhome/.config/systemd/user"; mkdir -p "$SU"
+PID_=$(cd "$P" && basename "$(pwd)")-$(cd "$P" && pwd | cksum | cut -d' ' -f1)
+printf '[Service]\nExecStart="/bin/bash" "/old/cache/regent/2.2.0/scripts/autopilot.sh" tick\n' > "$SU/regent-autopilot-$PID_.service"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "WARN  schedule job $SU/regent-autopilot-$PID_.service runs /old/cache/regent/2.2.0/scripts/autopilot.sh, not this plugin"
+printf '[Service]\nExecStart="/bin/bash" "%s" tick\n' "$(cd "$HERE/.." && pwd)/autopilot.sh" > "$SU/regent-autopilot-$PID_.service"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "OK schedule job $SU/regent-autopilot-$PID_.service runs this plugin"
+rm -f "$SU/regent-autopilot-$PID_.service"
+
+name="notify: notify.command is a key (default empty, the template carries it); a value with spaces, quotes and a variable loads as written"
+conf "# nothing set"
+load; expect_code 0
+expect_has "notify.command = "
+conf 'notify.command = ~/bin/regent-notify.sh "$@"'
+load; expect_code 0
+expect_has 'notify.command = ~/bin/regent-notify.sh "$@"'
+grep -q '^notify.command =' "$TEMPLATE" && ok || bad "the template has no notify.command line"
+
+name="doctor: notify — off with the command empty; the first word found on PATH or by path, ~ expanded; not found → WARN; the rest of the command is never printed"
+good_conf "git.push_url = https://git.example.com/acme/app.git"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "OK notify: off (notify.command empty)"
+good_conf "git.push_url = https://git.example.com/acme/app.git" 'notify.command = ls "$@"'
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "OK notify: ls on every new park (from conf)"
+mkdir -p "$T/userhome/bin"; printf '#!/bin/sh\nexit 0\n' > "$T/userhome/bin/n.sh"; chmod +x "$T/userhome/bin/n.sh"
+good_conf "git.push_url = https://git.example.com/acme/app.git" 'notify.command = ~/bin/n.sh "$@"'
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "OK notify: $T/userhome/bin/n.sh on every new park (from conf)"
+good_conf "git.push_url = https://git.example.com/acme/app.git" 'notify.command = no-such-notifier --url https://ntfy.example/topic?auth=s3cr3t-TOKEN "$@"'
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "WARN  notify: no-such-notifier not found (from conf)"
+expect_not "s3cr3t-TOKEN"
+expect_not "ntfy.example"
+expect_not "OK notify"
+cp "$ENVF" "$ENVF.keep"
+printf 'REGENT_NOTIFY_COMMAND=ls --secret=s3cr3t-ENV "$@"\n' >> "$ENVF"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "OK notify: ls on every new park (from env)"
+expect_not "s3cr3t-ENV"
+expect_not "no-such-notifier"
+cp "$ENVF.keep" "$ENVF"
 good_conf "git.push_url = https://git.example.com/acme/app.git"
 
 name="doctor: model routing — the keys that are set, with the A/B pointer"

@@ -44,7 +44,7 @@
 #            the oldest: one step in all. Ends with `ALL <exit> projects= candidates= winner= picked= step=`
 #   select --print  the project's best candidate now as one TSV line (class 0 in flight · 1 new · 2 idle, priority
 #            rank, created, key, step, estimate) or nothing; no gate, no side effect (select.sh select_print)
-#   status --all, report --all [--window YYYY-MM-DD]   every project of the projects file: each one's status and
+#   status --all, report --all [--window YYYY-MM-DD]   every project of the projects file: each one's `status --tracker` and
 #            candidate and the order now; one morning report with a section per project
 #   report [--window YYYY-MM-DD]   the morning report of the window that starts on that day (default: the last
 #            window that ended) on stdout: needs you, delivered, in progress, failed, spend, limits, next
@@ -65,9 +65,12 @@
 #            (`estimate.<command>.<size>` in ai/autopilot.conf)
 #   limits  the snapshot (age, both windows), the ledger sums against the budgets, the remaining USD and the
 #            reason, the expire line (limits.expire, the minutes to the five-hour reset); runs no probe
-#   status   enabled, autonomy, the phase now, the current or next window, the kill switch, the lock holder; then
-#            (a tracker `list`) each runnable issue: `issue <key>: type= autonomy= max_size=` — its change type, its
-#            effective autonomy and its size ceiling (docs/autopilot.md#per-issue)
+#   status [--tracker]   offline (files only, no tracker call): a `state:` line (the board strip's label), enabled,
+#            autonomy, the phase now, the current or next window, the kill switch, the lock holder, the limits (snapshot
+#            and ledger, no probe), what waits for a person (`waiting for you (n)`: issue, kind, step, since when, why, what
+#            to do — from the snapshot human.tsv of the last live tick and archive.parked), what is blocked and in review.
+#            --tracker: the first lines, then (a tracker `list`) each runnable issue: `issue <key>: type= autonomy=
+#            max_size=` — its change type, its effective autonomy and its size ceiling (docs/autopilot.md#per-issue)
 #   step <key> <change> [--approved] [--type feature|bugfix|refactor] [--autonomy spec|mr] [--tasks <n>] [--size S|M|L]
 #            [--issue <file>] [--rework <round> --review <file> --ci <file>] [--dry-run]
 #            one cycle step of issue <key> in its worktree (scripts/autopilot/step.sh): the kill switch, the lock,
@@ -116,7 +119,8 @@
 #   REGENT_AUTOPILOT_LEDGER_KEEP_DAYS — days of ledger lines the daily prune keeps as they are (default 35, at least
 #   8); REGENT_AUTOPILOT_TICK — set by tick and triage (`<epoch>-<pid>`): the ledger's 7th column, their spent=.
 #   REGENT_AUTOPILOT_EXPIRE — set to 1 by tick only: the step allowance of limits.expire = step (unset by step,
-#   triage, select and limits).
+#   triage, select and limits). REGENT_NOTIFY_COMMAND — notify.command, set in the env file it wins over the conf;
+#   REGENT_NOTIFY_TIMEOUT — seconds a notification may run (default 30) (scripts/autopilot/notify.sh).
 # Exit codes (tick): 0 a step ran · 10 nothing runnable, or a claim lost to another host · 11 disabled, kill
 #   switch (also a remote stop, or a session it stopped), outside the window or locked · 12 limits (nothing fits the
 #   remaining USD) · 2 usage, config or tracker error (also the remote stop check) · 3 the step failed, was parked
@@ -167,6 +171,8 @@ STOP_FILE="$AP_HOME/STOP"
 . "$HERE/autopilot/shadow.sh"
 . "$HERE/autopilot/schedule.sh"
 . "$HERE/autopilot/report.sh"
+. "$HERE/autopilot/attention.sh"
+. "$HERE/autopilot/notify.sh"
 . "$HERE/autopilot/audit.sh"
 . "$HERE/autopilot/projects.sh"
 project_dir() { echo "$AP_HOME/$(basename "$(pwd)")-$(pwd | cksum | cut -d' ' -f1)"; }
@@ -253,6 +259,7 @@ tick_end() {
   else
     _log_line "$line"
   fi
+  attn_end "$code"
   exit "$code"
 }
 
@@ -343,6 +350,8 @@ cmd_tick() {
   trap 'rm -rf "$LOCK_DIR" "$TICK_TMP"' EXIT
   # the ledger's daily prune (limits.sh): the first live tick of the day past its lock; the shadow ledger stays
   shadow_on || limits_prune
+  # from here on this tick keeps human.tsv (attention.sh): a live tick only, never shadow mode
+  shadow_on || ATTN_WRITE=1
   # /regent commands in comments (commands.sh): before the kill switch, the window and the choice of work
   # a tracker error here ends the tick after the morning report (which notes a failed list) — no work without it
   if [ "$part" != run ]; then commands_run; cmd_rc=$?; fi
@@ -361,6 +370,7 @@ cmd_tick() {
   [ "$cmd_rc" = 0 ] || tick_end 2
   if [ "$phase" = off ]; then
     echo "INFO outside the window $CFG_SCHEDULE_WINDOW ($CFG_SCHEDULE_DAYS), schedule.outside = off"
+    attn_outside
     tick_end 11
   fi
   export AUTOPILOT_PHASE=$phase
@@ -376,7 +386,7 @@ cmd_tick() {
     select_print > "$TICK_TMP/candidate" 2> "$TICK_TMP/select.err"; rc=$?
     cat "$TICK_TMP/select.err"
     case "$rc" in
-      0) printf 'CANDIDATE\t%s\n' "$(cat "$TICK_TMP/candidate")"; exit 0 ;;
+      0) printf 'CANDIDATE\t%s\n' "$(cat "$TICK_TMP/candidate")"; attn_end 0; exit 0 ;;
       2) tick_end 2 ;;
       12) _limits_line; tick_end 12 ;;
       *) echo "INFO nothing runnable"; tick_end 10 ;;
@@ -535,10 +545,16 @@ cmd_triage() {
   exit 2
 }
 
+# cmd_status [--tracker]: offline by default — the config, the phase, the limits (files only: the snapshot and the ledger,
+# no probe) and what waits for a person (human.tsv, archive.parked); no call to the tracker. --tracker: the first lines and
+# the runnable issues, which ask the tracker (`status --all` uses it)
 cmd_status() {
-  local now b lock holder
+  local now b lock holder tracker=0
+  [ "${1:-}" != --tracker ] || tracker=1
   config_load || exit 2
+  config_load_env
   now=$(ap_now)
+  if [ "$tracker" = 0 ]; then _status_state "$now"; echo "state: $ST_LABEL — $ST_DETAIL"; fi
   echo "enabled: $CFG_ENABLED"
   echo "autonomy: $CFG_AUTONOMY"
   echo "mode: $CFG_MODE"
@@ -552,7 +568,135 @@ cmd_status() {
   if [ -e "$STOP_FILE" ]; then echo "kill switch: on ($STOP_FILE)"; else echo "kill switch: off"; fi
   lock="$(project_dir)/lock"
   if holder=$(lock_holder "$lock"); then echo "lock: held by $holder"; else echo "lock: free"; fi
-  _status_issues
+  if [ "$tracker" = 1 ]; then _status_issues; else _status_offline; fi
+}
+
+# _status_when <epoch> <now>: HH:MM on the day of now, else YYYY-MM-DD HH:MM (autopilotWhen of templates/dashboard-lib.js)
+_status_when() {
+  local t n
+  [ "$1" -gt 0 ] 2>/dev/null || return 0
+  t=$(fmt_time "$1"); n=$(fmt_time "$2")
+  if [ "${t%% *}" = "${n%% *}" ]; then echo "${t#* }"; else echo "$t"; fi
+}
+
+# _status_date <epoch>: YYYY-MM-DD HH:MM, `-` for none
+_status_date() { if [ "${1:-0}" -gt 0 ] 2>/dev/null; then fmt_time "$1"; else echo -; fi; }
+
+# _status_state <now>: ST_LABEL and ST_DETAIL by the rule of autopilotState (templates/dashboard-lib.js), in its order:
+# stopped → waiting for you (idle, something counted, not in shadow mode) → waiting for the window → limits → shadow →
+# working; otherwise the detail ends with " · N waiting for you". Also sets ST_HDR (`at qat idle` of human.tsv), ST_ITEMS
+# (its rows and archive.parked's), ST_COUNT and ST_REVIEW
+_status_state() {
+  local now=$1 pd stop kind cnt=0 rev=0 idle=0 hu=0 lp wb w0 w1 off=0 lim="" limtext="" at="" waiting="" tick="" h p e bits
+  pd=$(project_dir)
+  ST_HDR=$(attn_header "$pd"); ST_ITEMS=$(attn_items "$pd")
+  while IFS="$TAB" read -r kind _; do
+    case "$kind" in
+      needs-human|failed|approve|blocked-unknown|archive|archive-conflict) cnt=$((cnt + 1)) ;;
+      review|archive-review) rev=$((rev + 1)) ;;
+    esac
+  done <<EOF
+$ST_ITEMS
+EOF
+  ST_COUNT=$cnt; ST_REVIEW=$rev
+  if [ -n "$ST_HDR" ] || [ -n "$ST_ITEMS" ]; then hu=1; fi
+  [ -z "$ST_HDR" ] || idle=$(printf '%s' "$ST_HDR" | cut -f3)
+  if [ -e "$STOP_FILE" ]; then
+    stop=$(head -n 1 "$STOP_FILE" 2>/dev/null | tr -d '\000-\010\013-\037\177' | tr '\t' ' ')
+    ST_LABEL=Stopped; ST_DETAIL="${stop:-the kill switch is set} · autopilot.sh resume removes it"; return 0
+  fi
+  if [ "$CFG_ENABLED" != true ]; then ST_LABEL=Stopped; ST_DETAIL="enabled = false in $CONFIG_FILE"; return 0; fi
+  wb=$(window_bounds "$now") || wb="0 0"; w0=${wb% *}; w1=${wb#* }
+  # the limits of the phase a tick would run in: off (outside the window, no reduced work) waits for the window's own
+  if [ "$w0" -le "$now" ] && [ "$now" -lt "$w1" ]; then lp=window
+  elif [ "$CFG_SCHEDULE_OUTSIDE" = reduced ]; then lp=outside
+  else lp=window; off=1; fi
+  AUTOPILOT_PHASE=$lp limits_check
+  if [ -n "$LIMITS_REASON" ] && [ "$LIMITS_REASON" != ok ] && { [ -z "$LIMITS_UNTIL" ] || [ "$LIMITS_UNTIL" -gt "$now" ]; }; then
+    lim=1
+    case "$LIMITS_REASON" in
+      limit-hit) limtext="a step hit the usage limit" ;;
+      five-hour) limtext="the account's 5-hour use is past its stop" ;;
+      weekly) limtext="the account's weekly use is past its stop" ;;
+      budget-5h) limtext="the 5-hour budget is spent" ;;
+      budget-week) limtext="the weekly budget is spent" ;;
+      *) limtext=$LIMITS_REASON ;;
+    esac
+  fi
+  if [ "$hu" = 1 ] && [ "$cnt" -gt 0 ]; then waiting=" · $cnt waiting for you"; fi
+  if [ "$off" = 1 ]; then
+    if [ "$w0" -gt "$now" ]; then at=$(_status_when "$w0" "$now"); else at=$(printf '%s' "$CFG_SCHEDULE_WINDOW" | cut -c1-5); fi
+  fi
+  if [ "$hu" = 1 ] && [ "$idle" = 1 ] && [ "$cnt" -gt 0 ] && [ "$CFG_MODE" != shadow ]; then
+    bits="nothing else to run"
+    if [ "$off" = 1 ]; then bits="$bits · $([ -n "$at" ] && echo "window opens at $at" || echo "outside schedule.window")"; fi
+    if [ -n "$lim" ]; then bits="$bits · limits${LIMITS_UNTIL:+ until $(_status_when "$LIMITS_UNTIL" "$now")}: $limtext"; fi
+    if [ "$rev" -gt 0 ]; then bits="$bits · $rev in review"; fi
+    ST_LABEL="Waiting for you · $cnt"; ST_DETAIL=$bits; return 0
+  fi
+  if [ "$off" = 1 ]; then
+    ST_LABEL="Waiting for the window"
+    ST_DETAIL=$([ -n "$at" ] && echo "opens at $at" || echo "outside schedule.window")
+    if [ -n "$lim" ] && [ -n "$LIMITS_UNTIL" ] && [ "$LIMITS_UNTIL" -gt "$w0" ]; then
+      ST_DETAIL="$ST_DETAIL; then limits until $(_status_when "$LIMITS_UNTIL" "$now"): $limtext"
+    fi
+    ST_DETAIL="$ST_DETAIL$waiting"; return 0
+  fi
+  if [ -n "$lim" ]; then
+    ST_LABEL="Limits${LIMITS_UNTIL:+ until $(_status_when "$LIMITS_UNTIL" "$now")}"; ST_DETAIL="$limtext$waiting"; return 0
+  fi
+  if [ -f "$pd/lock/owner" ] && { read -r h p e < "$pd/lock/owner"; } 2>/dev/null; then
+    tick="a tick is running since $(_status_when "$e" "$now")${h:+ on $h}"
+  fi
+  if [ "$CFG_MODE" = shadow ]; then
+    ST_LABEL=Shadow; ST_DETAIL="${tick:-each tick logs what it would do and writes nothing else}$waiting"; return 0
+  fi
+  ST_LABEL=Working; ST_DETAIL="${tick:-one step per tick while the window is open}$waiting"
+}
+
+# _status_offline: the rest of `status` after _status_state, from files only — the limits (snapshot and ledger, no probe),
+# what waits for a person, what is blocked and in review
+_status_offline() {
+  local kind key step since reason todo url title at b5 b7 s5 s7 n
+  set -- $(_ledger_sums); s5=$1; s7=$2
+  _budgets; b5=$B5; b7=$B7
+  limits_check
+  if [ "$LIMITS_REASON" = ok ]; then echo "limits: ok — remaining \$$LIMITS_REMAINING (spent \$$s5 of \$$b5 in 5 h, \$$s7 of \$$b7 in 7 days)"
+  else echo "limits: $LIMITS_REASON${LIMITS_UNTIL:+, no step until $(fmt_time "$LIMITS_UNTIL")} — remaining \$$LIMITS_REMAINING (spent \$$s5 of \$$b5 in 5 h, \$$s7 of \$$b7 in 7 days)"; fi
+  if [ -n "$ST_HDR" ]; then
+    at=$(fmt_time "$(printf '%s' "$ST_HDR" | cut -f1)")
+    if [ "$ST_COUNT" -gt 0 ]; then echo "waiting for you ($ST_COUNT) — as of $at:"; else echo "waiting for you (0) — as of $at"; fi
+  else
+    echo "waiting for you: unknown — no tick has read the tracker yet (status --tracker asks it)"
+    [ "$ST_COUNT" -eq 0 ] || echo "waiting for you ($ST_COUNT) — only archive.parked is known:"
+  fi
+  while IFS="$TAB" read -r kind key step since reason todo url title; do
+    case "$kind" in needs-human|failed|approve|blocked-unknown|archive|archive-conflict) ;; *) continue ;; esac
+    printf '  %s %s %s since %s — %s\n' "$key" "$kind" "$step" "$(_status_date "$since")" "$reason"
+    printf '      → %s%s\n' "$todo" "$([ "$url" = - ] || printf ' %s' "$url")"
+  done <<EOF
+$ST_ITEMS
+EOF
+  n=$(printf '%s\n' "$ST_ITEMS" | awk -F '\t' '$1 == "blocked"' | wc -l | tr -d ' ')
+  if [ "$n" -gt 0 ]; then
+    echo "blocked ($n):"
+    while IFS="$TAB" read -r kind key step since reason todo url title; do
+      [ "$kind" = blocked ] || continue
+      printf '  %s since %s — %s\n' "$key" "$(_status_date "$since")" "$reason"
+    done <<EOF
+$ST_ITEMS
+EOF
+  fi
+  if [ "$ST_REVIEW" -gt 0 ]; then
+    echo "in review ($ST_REVIEW):"
+    while IFS="$TAB" read -r kind key step since reason todo url title; do
+      case "$kind" in review|archive-review) ;; *) continue ;; esac
+      printf '  %s — %s%s\n' "$key" "$title" "$([ "$url" = - ] || printf ' %s' "$url")"
+    done <<EOF
+$ST_ITEMS
+EOF
+  fi
+  echo "runnable issues: autopilot.sh status --tracker (asks the tracker)"
 }
 
 # _status_issues: the runnable issues (select_queue) with the type, the effective autonomy and the size ceiling
@@ -856,6 +1000,50 @@ _doctor_archive() {
   esac
 }
 
+# _doctor_notify: notify.command (or REGENT_NOTIFY_COMMAND of the env file, which wins) — only its first word is named, a
+# WARN when that is not on PATH or not executable; the rest of the command (it may carry a topic or a secret) is never
+# printed, and the command is never run (docs/autopilot.md#notifications)
+_doctor_notify() {
+  local cmd first src
+  cmd=$(notify_command); src=$(notify_source)
+  cmd=${cmd#"${cmd%%[![:space:]]*}"}
+  if [ -z "$cmd" ]; then ok "notify: off (notify.command empty)"; return 0; fi
+  first=${cmd%%[[:space:]]*}
+  case "$first" in *=*) warn "notify: the command starts with a variable assignment — start it with a script, which reads the environment itself (from $src)"; return 0 ;; esac
+  case "$first" in "~") first=$HOME ;; "~/"*) first="$HOME/${first#\~/}" ;; esac
+  if command -v "$first" >/dev/null 2>&1 || [ -x "$first" ]; then ok "notify: $first on every new park (from $src)"
+  else warn "notify: $first not found (from $src) — a new park would not be announced; install it, fix the path or leave notify.command empty"; fi
+}
+
+# _doctor_tools: archive on and allowed_tools without Bash(mkdir:*) (or a bare Bash) — the archive session runs
+# `mkdir -p <SDD>/changes/archive` and would be denied; a WARN naming the key
+_doctor_tools() {
+  [ "$CFG_ARCHIVE" != off ] || return 0
+  case "$(printf "%s" ",$CFG_ALLOWED_TOOLS," | sed 's/ *, */,/g')" in
+    *",Bash(mkdir:*),"*|*",Bash,"*|*",Bash(*),"*) return 0 ;;
+  esac
+  warn "archive = $CFG_ARCHIVE but allowed_tools has no Bash(mkdir:*) — the archive session creates $SD/changes/archive with mkdir and would be denied; add Bash(mkdir:*) to allowed_tools in $CONFIG_FILE"
+}
+
+# _doctor_schedule: an installed schedule job (a launchd plist or systemd unit of this project, or of `schedule install
+# --all`) runs the autopilot.sh path written when it was installed — a plugin update moves the plugin, so a job that
+# runs another path than this script is a WARN (schedule install again). The loop and a crontab line leave no file
+_doctor_schedule() {
+  local f p
+  _sched_vars 15
+  for f in "$SCH_PLIST" "$SCH_UNIT_DIR/$SCH_UNIT.service" "$HOME/Library/LaunchAgents/com.regent.autopilot.all.plist" \
+           "$SCH_UNIT_DIR/regent-autopilot-all.service"; do
+    [ -f "$f" ] || continue
+    case "$f" in
+      *.plist) p=$(sed -n 's#^[[:space:]]*<string>\(.*autopilot\.sh\)</string>[[:space:]]*$#\1#p' "$f" | head -n 1 | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g') ;;
+      *) p=$(sed -n 's/^ExecStart=.*"\([^"]*autopilot\.sh\)".*$/\1/p' "$f" | head -n 1 | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g' -e 's/%%/%/g' -e 's/\$\$/$/g') ;;
+    esac
+    [ -n "$p" ] || continue
+    if [ "$p" = "$SCH_SCRIPT" ]; then ok "schedule job $f runs this plugin"
+    else warn "schedule job $f runs $p, not this plugin ($SCH_SCRIPT) — run 'autopilot.sh schedule install' again"; fi
+  done
+}
+
 cmd_doctor() {
   local errors=0 warnings=0 t r cfg_ok=1 pf
   ok()   { echo "OK $*"; }
@@ -917,6 +1105,9 @@ EOF
     _doctor_git
     _doctor_routing
     _doctor_archive
+    _doctor_notify
+    _doctor_tools
+    _doctor_schedule
   fi
 
   r=OK; [ "$warnings" -gt 0 ] && r=WARN; [ "$errors" -gt 0 ] && r=ERROR
@@ -939,7 +1130,7 @@ case "$1" in
   shadow-report) shift; cmd_shadow_report "$@" ;;
   shadow-reset)  [ $# -eq 1 ] || usage; shadow_reset ;;
   estimates)     [ $# -eq 1 ] || usage; config_load || exit 2; estimates_report ;;
-  status) case "$#:${2:-}" in 1:) cmd_status ;; 2:--all) cmd_status_all ;; *) usage ;; esac ;;
+  status) case "$#:${2:-}" in 1:|2:--tracker) cmd_status ${2:+"$2"} ;; 2:--all) cmd_status_all ;; *) usage ;; esac ;;
   limits) [ $# -eq 1 ] || usage; cmd_limits ;;
   schedule) shift; cmd_schedule "$@" ;;
   stop)   [ $# -eq 1 ] || usage; cmd_stop ;;

@@ -91,7 +91,7 @@ base_branch =                   # empty → the remote's default branch
 branch_prefix = regent/         # every autopilot branch starts with it
 setup_cmd =                     # run once in a new worktree, e.g. npm ci
 permission_mode = dontAsk       # manual | acceptEdits | plan | auto | dontAsk | bypassPermissions
-allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*)
+allowed_tools = Read,Write,Edit,Grep,Glob,Task,Bash(make:*),Bash(git:*),Bash(npm:*),Bash(ls:*),Bash(cat:*),Bash(wc:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(sort:*),Bash(diff:*),Bash(mkdir:*)
 # never written by a session (a hook blocks the write, the runner's diff check parks the step): comma-separated
 # globs from the worktree root — ** any depth, * within one segment, a glob without / matches the file name anywhere;
 # left out, the ai/ of the default below is the SDD directory
@@ -136,6 +136,10 @@ split = propose                 # off | propose | auto — propose: a person com
 idle.chores =                   # comma list of: stale (an issue listing files changed outside the cycle, no tokens),
                                 # dependency-update (/regent:dependency-update on <branch_prefix>chore-deps-<date>, an MR)
 idle.every_days = 7             # each chore at most once per this many days (per project and host)
+# a new park (an issue labeled regent-needs-human or regent-failed by this runner): notify.command runs once with
+# the issue as arguments and environment, never inside the command text (docs/autopilot.md#notifications)
+notify.command =                # off when empty; a script, e.g. ~/bin/regent-notify.sh — REGENT_NOTIFY_COMMAND in the env
+                                # file wins over it. No secrets here: this file is committed
 model =                        # empty → the skills' and agents' own models
 effort =                        # empty → the skills' and agents' own effort; else low | medium | high | xhigh | max
 # model routing (docs/autopilot.md#model-routing) — off: with every key empty the sessions run as above. A route

@@ -266,6 +266,7 @@ expect_code 0
 expect_has "INFO archive: 1 merged change(s) to archive"
 expect_has "PICK $W archive est=1.50"
 expect_not "PICK 3"
+expect_eq "$(labels_of 7)" "regent"
 name="the session: /regent:archive <change> in a worktree from the base, branch regent/<change>-archive, profile archive"
 grep -qx -- "ARGS -p /regent:archive $W .*" "$T/claude.calls" && ok || bad "prompt: $(head -n 1 "$T/claude.calls")"
 grep -q "ENV step=archive change=$W" "$T/claude.calls" && ok || bad "the archive write profile not exported"
@@ -279,6 +280,9 @@ jq -r '.mrs[-1].body' "$STATE" | grep -qx 'NO FINDINGS' && ok || bad "retrospect
 [ -e "$PD/wt/$AW" ] && bad "the archive worktree not removed" || ok
 grep -q "MR $W ready" "$H/ticks.log" && ok || bad "no MR line in ticks.log"
 comments_of 7 | grep -q . && bad "a comment on the issue" || ok
+name="the delivery: the open archive MR is a review row in human.tsv (informational), no tracker call for it"
+TAB=$(printf '\t')
+awk -F '\t' -v c="$W" '$1 == "archive-review" && $2 == c && $3 == "archive" && $7 ~ /^https:\/\// && $6 == "review and merge the archive MR" { f = 1 } END { exit !f }' "$PD/human.tsv" && ok || bad "no archive-review row: $(cat "$PD/human.tsv" 2>&1)"
 name="the next tick: no candidate (the archive branch is on origin); the merged MRs are not asked again within the hour"
 tick
 expect_has "PICK 3 propose"
@@ -290,6 +294,12 @@ TNOW=$((NOW + 3601)) tick
 expect_eq "$(merged_calls)" 2
 expect_has "INFO archive: 0 merged change(s) to archive"
 expect_not "PICK $W"
+name="the archive MR still open (the change is on the base, the branch on origin): the row stays"
+awk -F '\t' -v c="$W" '$1 == "archive-review" && $2 == c { f = 1 } END { exit !f }' "$PD/human.tsv" && ok || bad "the row is gone: $(cat "$PD/human.tsv" 2>&1)"
+name="the archive MR merged (the change is gone from the base): the next tick drops the row"
+( cd "$P" && mkdir -p ai/changes/archive && git mv "ai/changes/$W" "ai/changes/archive/2026-11-16-$W" && git commit -q -m "docs: archive $W" && git push -q origin master 2>/dev/null )
+TNOW=$((NOW + 7300)) tick
+awk -F '\t' -v c="$W" '$1 == "archive-review" && $2 == c { f = 1 } END { exit !f }' "$PD/human.tsv" && bad "the row stays after the merge: $(cat "$PD/human.tsv")" || ok
 
 # ================================================================== not found
 name="not found: archived already on the base, an MR not merged, a foreign branch prefix"
@@ -368,7 +378,7 @@ expect_has "OUTCOME needs-human archive"
 grep -q "^$W$(printf '\t')" "$PD/archive.parked" && ok || bad "not in archive.parked"
 comments_of 7 | grep -q '^Regent autopilot: needs a person (`archive` of 7-add-ping' && ok || bad "comment: $(comments_of 7)"
 comments_of 7 | grep -qF 'Re-run /regent:verify on the merged code?' && ok || bad "the NEEDS HUMAN section not in the comment"
-expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-review"
+expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-why:question"
 name="… parked: skipped by the next ticks, no session"
 SC=""; rm -f "$T/claude.calls"
 tick

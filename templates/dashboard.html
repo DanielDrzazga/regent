@@ -222,7 +222,7 @@ main { padding: 24px var(--gutter-r) 56px var(--gutter-l); display: grid; grid-t
 /* the autopilot strip (ai/autopilot.conf only): the night shift's entry above the desk — a node of its state on the
    rail's vocabulary (ruled: working, a pulse while a tick runs; hollow: waiting; ochre: limits; red pencil: stopped;
    hatched: shadow, like the hollow leaves of other branches), the two ledger meters, the last tick, the shadow plan */
-.ap { display: grid; grid-template-columns: 26px minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1.25fr); grid-template-areas: "node state meters last" ". plan plan plan";
+.ap { display: grid; grid-template-columns: 26px minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1.25fr); grid-template-areas: "node state meters last" ". you you you" ". plan plan plan";
   gap: 14px 28px; align-items: start; background: var(--leaf); border: 1px solid var(--rule); border-radius: var(--r-leaf); padding: 14px 18px 15px 16px; min-width: 0; }
 .ap > * { min-width: 0; }
 .ap-node { grid-area: node; width: 26px; height: 26px; border-radius: 50%; margin-top: 1px; background: var(--ruled); position: relative; }
@@ -277,13 +277,34 @@ ul.ap-steps li { grid-template-columns: auto minmax(0, 1fr) auto; } ul.ap-steps 
 .ap-steps code { font-size: var(--t-cap); color: var(--ink); }
 .ap-steps .s { overflow-wrap: anywhere; } .ap-steps .e { color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; }
 .ap-steps .none { display: block; color: var(--ink-4); padding: 5px 0; } .ap-steps li.none::before { content: none; }
+/* what waits for a person (human.tsv): a hollow node ringed in ochre, and a list under the meters */
+.ap.human .ap-node { background: var(--paper); box-shadow: inset 0 0 0 2px var(--ochre); }
+.ap.human .ap-node::after { background: var(--ochre); }
+.ap.human h2 .lbl { color: var(--ochre); }
+.ap-you { grid-area: you; border-top: 1px dashed var(--rule-strong); padding-top: 10px; display: grid; gap: 6px; }
+.ap-you h3 { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font: 600 var(--t-lead)/1.3 var(--serif); }
+.ap-you.dim { opacity: .6; }
+.ap-you h3 span { font: italic var(--t-meta)/1.4 var(--serif); color: var(--ink-3); font-weight: 400; }
+.ap-you ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule-soft); }
+.ap-you li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid var(--rule-soft); font-size: var(--t-meta); color: var(--ink-2); }
+.ap-you li .k { padding: 0 6px; border: 1px solid var(--rule-strong); border-radius: var(--r-tag); font: 500 var(--t-cap)/16px var(--mono); color: var(--ink-3); white-space: nowrap; }
+.ap-you li .k.needs-human, .ap-you li .k.failed, .ap-you li .k.blocked-unknown, .ap-you li .k.archive, .ap-you li .k.archive-conflict { border-color: var(--ochre); color: var(--ochre); }
+.ap-you li .k.approve { border-color: var(--ruled-rule); color: var(--ruled); }
+.ap-you li a, .ap-you li code { font: 500 var(--t-cap)/1.4 var(--mono); color: var(--ink); }
+.ap-you li .t { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.ap-you li .why { flex-basis: 100%; color: var(--ink-3); overflow-wrap: anywhere; }
+.ap-you li .do { flex-basis: 100%; color: var(--ink-2); overflow-wrap: anywhere; }
+.ap-you li time { margin-left: auto; font: var(--t-cap)/1 var(--mono); color: var(--ink-4); font-variant-numeric: tabular-nums; }
+.notice.older { margin: 12px auto; max-width: none; padding: 12px 16px; border-color: var(--ochre); }
+.notice.older h2 { margin: 0 0 4px; font-size: var(--t-lead); }
+.notice.older p { margin: 0; color: var(--ink-2); font-size: var(--t-meta); }
 /* a card autopilot works on: a ruled tag after its name */
 .apc { display: inline-block; margin-left: 6px; padding: 0 5px; vertical-align: 1px; border: 1px solid var(--ruled-rule); border-radius: var(--r-tag); background: var(--ruled-wash); color: var(--ruled); font: 500 var(--t-cap)/16px var(--mono); letter-spacing: 0; white-space: nowrap; }
 @media (max-width: 1100px) {
-  .ap { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "node state state" ". meters last" ". plan plan"; gap: 12px 24px; }
+  .ap { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "node state state" ". meters last" ". you you" ". plan plan"; gap: 12px 24px; }
 }
 @media (max-width: 640px) {
-  .ap { grid-template-columns: 26px minmax(0, 1fr); grid-template-areas: "node state" "meters meters" "last last" "plan plan"; gap: 12px 12px; padding: 12px 14px 13px 12px; }
+  .ap { grid-template-columns: 26px minmax(0, 1fr); grid-template-areas: "node state" "meters meters" "last last" "you you" "plan plan"; gap: 12px 12px; padding: 12px 14px 13px 12px; }
 }
 
 /* full-text search: the count above the register, the hits under each card */
@@ -617,7 +638,7 @@ const state = {
   // the Specs tab: the domain shown, the loaded specs/<domain>.js, the signature asked for, the open requirements
   spec: "", specs: {}, swant: {}, sopen: {},
   // the autopilot strip: its ticks.log lines unfolded (kept across the renders of a poll)
-  apLog: false,
+  apLog: false, apYou: false,
 };
 // lanes sorted by idle time: remembered per browser when storage works
 try { state.lsort = JSON.parse(localStorage.getItem("regent-lane-sort") || "{}") || {}; } catch (e) { /* storage blocked: default order */ }
@@ -778,8 +799,9 @@ function boardView(active) {
     rail += `<section class="specs"><h2>Main specs<span>${esc(sddDir(state.data.sdd))}/specs/</span></h2><ul>` +
       specs.map(s => `<li><button type="button" data-spec="${esc(s.dom)}"><b>${esc(s.dom)}</b><span>${plural2(s.req, "requirement")}, ${s.ac} AC</span></button></li>`).join("") + "</ul></section>";
   }
-  const strip = state.data.autopilot ? autopilotStrip(state.data.autopilot, Math.floor(now / 1000), state.apLog) : "";
-  return strip + (rail ? `<div class="desk"><div class="rail">${rail}</div><div class="register">${html}</div></div>` : `<div class="desk solo"><div class="register">${html}</div></div>`);
+  const strip = state.data.autopilot ? autopilotStrip(state.data.autopilot, Math.floor(now / 1000), state.apLog, undefined, state.apYou) : "";
+  const older = olderNote(state.data, Math.floor(now / 1000));
+  return older + strip + (rail ? `<div class="desk"><div class="rail">${rail}</div><div class="register">${html}</div></div>` : `<div class="desk solo"><div class="register">${html}</div></div>`);
 }
 
 // The active changes of other local branches and worktrees (ghostCards): name, branch, status and tasks only — no
@@ -1299,7 +1321,8 @@ function clockKey(now) {
   const ap = state.data && state.data.autopilot, sec = Math.floor(now / 1000);
   // the autopilot strip: its state (a window opens, a limit ends) and the snapshot's age in minutes
   const apk = ap ? JSON.stringify(autopilotState(ap, sec)) + (ap.snap ? Math.floor((sec - ap.snap.at) / 60) : "") : "";
-  return state.models.map(m => { const l = liveRun(m.usage, now); const a = activity(m); return (l ? l.text : "") + "/" + (a ? idleDays(a.date, now) : ""); }).join("|") + apk;
+  const olk = boardOlder(state.data, sec) ? "o" : "";
+  return state.models.map(m => { const l = liveRun(m.usage, now); const a = activity(m); return (l ? l.text : "") + "/" + (a ? idleDays(a.date, now) : ""); }).join("|") + apk + olk;
 }
 let failed = 0;
 function load() {
@@ -1361,6 +1384,7 @@ if (!THEMES.includes(theme)) theme = "auto";
 applyTheme(theme);
 // "toggle" does not bubble: caught on the way down
 document.addEventListener("toggle", (e) => { if (e.target.matches && e.target.matches("[data-aplog]")) state.apLog = e.target.open; }, true);
+document.addEventListener("toggle", (e) => { if (e.target.matches && e.target.matches("[data-apyou]")) state.apYou = e.target.open; }, true);
 $("theme").addEventListener("click", () => {
   theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
   applyTheme(theme);

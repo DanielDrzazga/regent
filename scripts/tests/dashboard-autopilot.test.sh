@@ -195,6 +195,65 @@ data_has "\"autopilot\":{\"ok\":false,\"error\":\"ERROR ai/autopilot.conf:7 mode
 data_has '"budget":null,"snap":null,"wt":["12-fix-login"],"ticks":[["2026-11-23T10:07:00"'
 sed -i.bak '$d' "$P/ai/autopilot.conf" && rm -f "$P/ai/autopilot.conf.bak"
 
+name="human.tsv: the rows reach data.js (\"human\"); an https url only; a row of archive.parked; no tracker call"
+rm -f "$T/calls.log"
+printf '#regent-human\t1\t%s\t%s\t1\nneeds-human\t7\tapply\t1795000000\tWhy "7"\tanswer it\thttps://git.invalid/acme/app/issues/7\tTitle <b>seven</b>\nfailed\t8\tapply\t1795000100\tboom\tretry\tjavascript:alert(1)\tEight\narchive-review\t9-x\tarchive\t1795000200\tthe archive MR is open\treview and merge the archive MR\thttps://git.invalid/acme/app/pull/3\tdocs: archive 9-x\n' "$NOW" "$NOW" > "$pd/human.tsv"
+printf '5-old\t1795000300\tfailed\tbroke\t5\n' > "$pd/archive.parked"
+run; expect_code 0
+data_has ',"human":{"at":'
+data_has '"idle":1,"items":[["needs-human","7","apply",1795000000,"Why \"7\"","answer it","https://git.invalid/acme/app/issues/7","Title <b>seven</b>"]'
+data_has '["failed","8","apply",1795000100,"boom","retry","","Eight"]'
+data_has '["archive-review","9-x","archive",1795000200,"the archive MR is open","review and merge the archive MR","https://git.invalid/acme/app/pull/3","docs: archive 9-x"]'
+data_has '["archive","5-old","archive",1795000300,"broke","'
+[ ! -f "$T/calls.log" ] && ok || bad "a fake was called: $(cat "$T/calls.log")"
+name="human.tsv: a hook build reads it too, writes nothing to the autopilot home"
+before_h=$(home_sum)
+out=$(cd "$P" && env HOME="$T/home" PATH="$T/bin:$PATH" REGENT_TRANSCRIPTS="$T/no-transcripts" REGENT_AUTOPILOT_HOME="$H" \
+  REGENT_LIMITS_FILE="$LF" REGENT_AUTOPILOT_NOW="$NOW" "$BASH" "$DASH" --out "$T/out-hook2" --hook turn 2>&1); code=$?
+expect_code 0
+grep -qF ',"human":{"at":' "$T/out-hook2/data.js" && ok || bad "no human after a hook build"
+[ "$(home_sum)" = "$before_h" ] && ok || bad "the autopilot home changed"
+[ ! -f "$T/calls.log" ] && ok || bad "a fake was called: $(cat "$T/calls.log")"
+name="human.tsv: a file that is not one (no header) gives no human key"
+printf 'garbage\n' > "$pd/human.tsv"; rm -f "$pd/archive.parked"
+run; expect_code 0
+data_not '"human"'
+rm -f "$pd/human.tsv"
+
+name="status's state line and the strip's label are one rule: three homes (idle with something waiting; working with a count; the window open with things in review)"
+if command -v node >/dev/null 2>&1; then
+  AP="$HERE/../autopilot.sh"
+  # cross <now> <label>: the build of this home read by autopilotState, against the state line of `status`
+  cross() {
+    local at=$1 want=$2 n s
+    NOW=$at; run; expect_code 0
+    s=$(cd "$P" && env HOME="$T/home" PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_LIMITS_FILE="$LF" REGENT_AUTOPILOT_ENV="$T/autopilot.env" \
+      REGENT_AUTOPILOT_NOW="$at" "$BASH" "$AP" status 2>&1 | sed -n 's/^state: //p')
+    n=$(node -e '
+      const lib = require(process.argv[1]); let d;
+      global.window = { regentActive: 1, regentBoard: (x) => { d = x; } }; global.location = {};
+      require(process.argv[2]);
+      const st = lib.autopilotState(d.autopilot, +process.argv[3], 0);
+      console.log(st.label + " — " + st.detail);' "$LIB" "$O/data.js" "$at" 2>&1)
+    out="board: $n
+status: $s"
+    [ "$n" = "$s" ] && ok || bad "the board and status disagree"
+    case "$s" in "$want"*) ok ;; *) bad "state '$s' does not start with '$want'" ;; esac
+  }
+  NOW0=$NOW
+  printf '#regent-human\t1\t%s\t%s\t1\nneeds-human\t7\tapply\t1795000000\tWhy\tanswer it\thttps://git.invalid/acme/app/issues/7\tSeven\n' "$NOW0" "$NOW0" > "$pd/human.tsv"
+  rm -f "$pd/archive.parked"
+  cross "$NOW0" "Waiting for you · 1 — nothing else to run"
+  printf '#regent-human\t1\t%s\t%s\t0\nneeds-human\t7\tapply\t1795000000\tWhy\tanswer it\thttps://git.invalid/acme/app/issues/7\tSeven\n' "$NOW0" "$NOW0" > "$pd/human.tsv"
+  cross "$((NOW0 + 39600))" "Working — one step per tick while the window is open · 1 waiting for you"
+  printf '#regent-human\t1\t%s\t%s\t1\nneeds-human\t7\tapply\t1795000000\tWhy\tanswer it\t-\tSeven\nfailed\t8\tverify\t1795000100\tboom\tretry\t-\tEight\nreview\t4\t-\t1795000200\t-\treview\t-\tPing\n' "$NOW0" "$NOW0" > "$pd/human.tsv"
+  cross "$((NOW0 + 39600))" "Waiting for you · 2 — nothing else to run · 1 in review"
+  rm -f "$pd/human.tsv"
+  NOW=$NOW0
+else
+  echo "SKIP  the cross-check of status and the strip — Node not found"; ok
+fi
+
 name="a snapshot (--export) carries no autopilot"
 out=$(cd "$P" && env HOME="$T/home" PATH="$T/bin:$PATH" REGENT_TRANSCRIPTS="$T/no-transcripts" REGENT_AUTOPILOT_HOME="$H" \
   REGENT_LIMITS_FILE="$LF" REGENT_AUTOPILOT_NOW="$NOW" "$BASH" "$DASH" --out "$O" --export "$T/snap.html" 2>&1); code=$?

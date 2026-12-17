@@ -1317,24 +1317,47 @@ function autopilotPhase(ap, now) {
   if (w[0] && w[0] <= now && now < w[1]) return "window";
   return ap.outside === "reduced" ? "outside" : "off";
 }
-// { kind, label, detail }: kind stop | limits | wait | shadow | work — in the order a tick's gate checks them (config,
-// enabled and the kill switch, the window, the limits).
+// What waits for a person (data.js autopilot.human, from human.tsv and archive.parked — scripts/autopilot/attention.sh):
+// { at, qat, idle, items, wait, blocked, review, count } — items of a kind that waits for a person (HUMAN_WAIT) are
+// counted; blocked and review are informational. null without the snapshot.
+const HUMAN_WAIT = ["needs-human", "failed", "approve", "blocked-unknown", "archive", "archive-conflict"];
+const HUMAN_KINDS = { "needs-human": "needs you", failed: "failed", approve: "Draft to approve", "blocked-unknown": "blocked: unknown", archive: "archive parked", blocked: "blocked", review: "in review", "archive-review": "archive MR in review", "archive-conflict": "archive MR conflicts" };
+function autopilotHuman(ap) {
+  const h = ap && ap.human;
+  if (!h || !Array.isArray(h.items)) return null;
+  const items = h.items.filter(r => Array.isArray(r) && r.length >= 8).map(([kind, key, step, since, reason, todo, url, title]) => ({ kind, key, step, since, reason, todo, url, title }));
+  const wait = items.filter(i => HUMAN_WAIT.includes(i.kind));
+  return { at: h.at || 0, qat: h.qat || 0, idle: h.idle === 1, items, wait, blocked: items.filter(i => i.kind === "blocked"), review: items.filter(i => i.kind === "review" || i.kind === "archive-review"), count: wait.length };
+}
+// { kind, label, detail }: kind stop | human | wait | limits | shadow | work — in the order a tick's gate checks them
+// (config, enabled and the kill switch), then what the last live tick left: when it found nothing else to run and
+// something waits for a person (human.tsv: idle = 1, a counted row — "Waiting for you · N", not in shadow mode), then
+// the window, the limits. Otherwise the detail of the state adds " · N waiting for you".
 function autopilotState(ap, now, off) {
   if (!ap.ok) return { kind: "stop", label: "Stopped", detail: (ap.conf || "ai/autopilot.conf") + " has an error" + (ap.error ? ": " + ap.error.replace(/^ERROR /, "") : "") };
   if (ap.stop !== null && ap.stop !== undefined) return { kind: "stop", label: "Stopped", detail: (ap.stop || "the kill switch is set") + " · autopilot.sh resume removes it" };
   if (!ap.enabled) return { kind: "stop", label: "Stopped", detail: "enabled = false in " + (ap.conf || "ai/autopilot.conf") };
-  const b = ap.budget, w = ap.wnext || [0, 0];
+  const b = ap.budget, w = ap.wnext || [0, 0], hu = autopilotHuman(ap);
   const lim = b && b.reason && b.reason !== "ok" && (!b.until || b.until > now) ? b : null;
   const limText = lim ? (AUTOPILOT_REASONS[lim.reason] || lim.reason) : "";
-  if (autopilotPhase(ap, now) === "off") {
+  const phaseOff = autopilotPhase(ap, now) === "off";
+  const waiting = hu && hu.count ? " · " + hu.count + " waiting for you" : "";
+  if (hu && hu.idle && hu.count && ap.mode !== "shadow") {
+    const bits = ["nothing else to run"];
+    if (phaseOff) { const at = w[0] > now ? autopilotWhen(w[0], now, off) : String(ap.window || "").slice(0, 5); bits.push(at ? "window opens at " + at : "outside schedule.window"); }
+    if (lim) bits.push("limits" + (lim.until ? " until " + autopilotWhen(lim.until, now, off) : "") + ": " + limText);
+    if (hu.review.length) bits.push(hu.review.length + " in review");
+    return { kind: "human", label: "Waiting for you · " + hu.count, detail: bits.join(" · ") };
+  }
+  if (phaseOff) {
     const at = w[0] > now ? autopilotWhen(w[0], now, off) : String(ap.window || "").slice(0, 5);
     return { kind: "wait", label: "Waiting for the window", detail: (at ? "opens at " + at : "outside schedule.window") +
-      (lim && lim.until > w[0] ? "; then limits until " + autopilotWhen(lim.until, now, off) + ": " + limText : "") };
+      (lim && lim.until > w[0] ? "; then limits until " + autopilotWhen(lim.until, now, off) + ": " + limText : "") + waiting };
   }
-  if (lim) return { kind: "limits", label: lim.until ? "Limits until " + autopilotWhen(lim.until, now, off) : "Limits", detail: limText };
+  if (lim) return { kind: "limits", label: lim.until ? "Limits until " + autopilotWhen(lim.until, now, off) : "Limits", detail: limText + waiting };
   const tick = ap.lock ? "a tick is running since " + autopilotWhen(ap.lock[1], now, off) + (ap.lock[0] ? " on " + ap.lock[0] : "") : "";
-  if (ap.mode === "shadow") return { kind: "shadow", label: "Shadow", detail: tick || "each tick logs what it would do and writes nothing else" };
-  return { kind: "work", label: "Working", detail: tick || "one step per tick while the window is open" };
+  if (ap.mode === "shadow") return { kind: "shadow", label: "Shadow", detail: (tick || "each tick logs what it would do and writes nothing else") + waiting };
+  return { kind: "work", label: "Working", detail: (tick || "one step per tick while the window is open") + waiting };
 }
 // A TICK line of ticks.log (`TICK <exit> phase= picked= step= outcome= spent= remaining= foreign=`) → its fields and a
 // summary in words; null for any other line.
@@ -1376,10 +1399,38 @@ function autopilotOn(name, ap) {
   return false;
 }
 
+// The block of the strip with what waits for a person: a row per counted item (its kind, the issue — a link only for an
+// https address —, the title, why, what to do, since when) and, folded, the informational ones (blocked, in review).
+// Everything through esc(); the folded part stays open as the page left it (open).
+function autopilotYou(hu, now, off, open, dim) {
+  const known = (k) => (HUMAN_KINDS[k] ? k : "other");
+  const row = (i, todo) => {
+    const key = /^https:\/\//.test(i.url || "") ? `<a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${esc(i.key)}</a>` : `<code>${esc(i.key)}</code>`;
+    const title = i.title && i.title !== "-" ? i.title : "", reason = i.reason && i.reason !== "-" ? i.reason : "";
+    return `<li><span class="k ${known(i.kind)}">${esc(HUMAN_KINDS[i.kind] || i.kind)}</span>${key}${title ? `<span class="t">${esc(title)}</span>` : ""}` +
+      (reason ? `<span class="why">${esc(reason)}</span>` : "") + (todo && i.todo && i.todo !== "-" ? `<span class="do">To do: ${esc(i.todo)}</span>` : "") +
+      (i.since ? `<time>${esc(autopilotWhen(i.since, now, off))}</time>` : "") + "</li>";
+  };
+  const rest = hu.blocked.concat(hu.review);
+  const age = hu.qat || hu.at;
+  return `<div class="ap-you${dim ? " dim" : ""}"><h3>Waiting for you<span>${hu.count ? hu.count + (hu.count === 1 ? " item" : " items") : "nothing"}${age ? " · as of " + esc(autopilotWhen(age, now, off)) : ""}</span></h3>` +
+    (hu.count ? `<ul>${hu.wait.map(i => row(i, true)).join("")}</ul>` : "") +
+    (rest.length ? `<details${open ? " open" : ""} data-apyou><summary>Not waiting for you: ${[hu.blocked.length ? hu.blocked.length + " blocked" : "", hu.review.length ? hu.review.length + " in review" : ""].filter(Boolean).join(", ")}</summary>` +
+      `<ul>${rest.map(i => row(i, false)).join("")}</ul></details>` : "") + "</div>";
+}
+// How long the page says another version wrote the board: data.js "older" is the time a build found a data.js written by
+// a plugin before 2.3.0 over its own (scripts/dashboard.sh).
+const OLDER_SECS = 86400;
+function boardOlder(d, now) { const o = d && Number(d.older); return o > 0 && now - o < OLDER_SECS ? o : 0; }
+// The banner of an older plugin writing the board, or "".
+function olderNote(d, now, off) {
+  const o = boardOlder(d, now);
+  return o ? `<div class="notice older" role="status"><h2>An older Regent version writes this board</h2><p>At ${esc(autopilotWhen(o, now, off))} a plugin older than ${esc((d && d.writer) || "this one")} rebuilt it. Update that plugin or close its sessions, and run <code>autopilot.sh schedule install</code> again where a job runs it; this one builds it back on its next hook.</p></div>` : "";
+}
 // The autopilot strip (data.js "autopilot", only with ai/autopilot.conf; docs/dashboard.md#autopilot): its state, the
 // ledger's two meters with the account's snapshot, the last tick and its log (unfolded: logOpen), the shadow plan;
 // all text through esc(). now: epoch seconds; off as fdate.
-function autopilotStrip(ap, now, logOpen, off) {
+function autopilotStrip(ap, now, logOpen, off, youOpen) {
   const st = autopilotState(ap, now, off), b = ap.budget, s = ap.snap;
   const conf = ap.ok ? [ap.mode === "shadow" ? "mode = shadow" : "", "autonomy = " + ap.autonomy, "window " + ap.window].filter(Boolean).join(", ") : "";
   let meters = "";
@@ -1412,6 +1463,7 @@ function autopilotStrip(ap, now, logOpen, off) {
     `<p class="tk">${last ? esc(last.tick.text) : "No tick of this project in ticks.log yet"}</p>` +
     (t.length ? `<details${logOpen ? " open" : ""} data-aplog><summary>${t.length === 1 ? "The ticks.log line" : `Last ${t.length} ticks.log lines`}</summary><ol class="ap-log">` +
       t.slice().reverse().map(([at, line]) => `<li><time>${esc(at.slice(11, 16))}</time><span>${esc(line)}</span></li>`).join("") + "</ol></details>" : "") + "</div>";
+  const hu = autopilotHuman(ap), you = hu && (hu.count || hu.blocked.length || hu.review.length) ? autopilotYou(hu, now, off, youOpen, st.kind === "stop" || ap.mode === "shadow") : "";
   const sh = ap.shadow;
   let plan = "";
   if (sh) {
@@ -1431,7 +1483,7 @@ function autopilotStrip(ap, now, logOpen, off) {
   }
   return `<section class="ap ${st.kind}${ap.lock && st.kind !== "stop" ? " run" : ""}" aria-label="Autopilot"><span class="ap-node" aria-hidden="true"></span>` +
     `<div class="ap-state"><h2>Autopilot<span class="lbl">${esc(st.label)}</span></h2><p>${esc(st.detail)}</p>${conf ? `<p class="conf">${esc(conf)}</p>` : ""}</div>` +
-    (meters ? `<div class="ap-meters">${meters}</div>` : "") + lastHtml + plan + "</section>";
+    (meters ? `<div class="ap-meters">${meters}</div>` : "") + lastHtml + you + plan + "</section>";
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -1446,6 +1498,6 @@ if (typeof module !== "undefined" && module.exports) {
     specIndex, specDomains, REQ_KINDS, reqKinds, reqDomains, reqsOf, pendingReqs, deltaReqs, reqChanges, historyFinding, parseSpec, ghostCards,
     COLUMNS, CYCLE, STAGES, layersOf, cardModel, fileState, model, stageOf, inline, cells, md, blockAt, stripCommentsMap,
     WAITS, reason, waits, layerText, MOVE_RANK, projectSummary, EDITORS, urlPath, editorLink, ticketHref, commitHref,
-    AUTOPILOT_REASONS, autopilotWhen, autopilotPhase, autopilotState, autopilotTick, autopilotLast, autopilotMeter, autopilotSlug, autopilotOn, autopilotStrip,
+    AUTOPILOT_REASONS, HUMAN_WAIT, HUMAN_KINDS, autopilotHuman, autopilotYou, OLDER_SECS, boardOlder, olderNote, autopilotWhen, autopilotPhase, autopilotState, autopilotTick, autopilotLast, autopilotMeter, autopilotSlug, autopilotOn, autopilotStrip,
   };
 }

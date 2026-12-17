@@ -5,6 +5,48 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.3.0] - 2026-12-17
+
+### Added
+
+- **"Waiting for you" on the board.** Each live tick of autopilot keeps `<AP_HOME>/<project>-<sum>/human.tsv`: the
+  issues labelled `regent-needs-human` or `regent-failed`, Drafts waiting for `regent-approved`, unknown blockers,
+  parked archives (`archive.parked`) and archive MRs that conflict with the base — each with its step, a one-line
+  reason and what to do; blocked issues and open (archive) MRs are listed apart. The autopilot strip shows them on
+  top, and when the last tick found nothing else to run it says **Waiting for you · N** instead of "Working" or
+  "Waiting for the window". The board only reads the file: a hook refresh never asks the tracker
+  ([docs/dashboard.md](docs/dashboard.md#autopilot), [docs/autopilot.md](docs/autopilot.md)).
+- **The reason on the issue.** A park also adds a `regent-why:<tools|rule|rework|split|question>` label, so the
+  tracker's issue list shows why; it goes when `regent-needs-human` goes. The park comment opens with a one-line
+  headline: the reason and what to do.
+- **`notify.command`** — an optional command run once per new park of this host (needs-human, failed, a Draft to
+  approve) with the issue key, step, outcome, reason and URL as arguments and `REGENT_NOTIFY_*` variables, never
+  through a shell string built from issue text; runner secrets are removed from its environment, its output is not
+  logged, a failure or a timeout (`REGENT_NOTIFY_TIMEOUT`, 30 s) is only a WARN. `REGENT_NOTIFY_COMMAND` in the env
+  file wins over the committed conf. ntfy and mail examples: [docs/autopilot.md](docs/autopilot.md#notifications).
+  `doctor` reports it.
+- **`autopilot.sh status`** works offline: the same state as the board's strip, what waits for you with reasons,
+  blocked items, MRs in review and the limits — no tracker call. The previous per-issue tracker listing is
+  `status --tracker` (`status --all` keeps it).
+- **The board remembers which Regent built it.** A build by an older plugin version than the one recorded — an open
+  session started before an update — leaves the board alone (`dashboard.sh --force` overrides; a recorded plugin
+  directory that is gone or unused for an hour no longer counts). A board overwritten by a pre-2.3.0 session shows a
+  banner for 24 hours.
+
+### Fixed
+
+- **The first archive in a project parked.** `git mv` does not create `ai/changes/archive/`, and `mkdir` was not in
+  the default `allowed_tools`; it is now (`Bash(mkdir:*)`). A conf that lists `allowed_tools` explicitly needs it
+  added by hand — `doctor` warns when `archive` is on and `mkdir` is missing.
+- **Stale `regent-review` on a closed issue** — removed once its merged change is queued for archive.
+- **Archive MRs closed without merging** stayed known to the runner: the tick's fetch now prunes remote branches.
+
+### Upgrade
+
+Restart (or resume) Claude Code sessions opened before the update and the scheduled job (`schedule install` again,
+or restart `schedule loop`) before adding `notify.command`: a 2.2.0 runner rejects the new key as unknown and stops.
+`doctor` warns when the installed job runs another plugin path.
+
 ## [2.2.0] - 2026-12-16
 
 ### Added

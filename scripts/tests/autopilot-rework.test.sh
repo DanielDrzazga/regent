@@ -75,7 +75,7 @@ elif [ "$method" = POST ] && [[ $path =~ ^$GH/issues/([0-9]+)/labels$ ]]; then
   upd --arg k "${BASH_REMATCH[1]}" --slurpfile d "$data" '(.issues[] | select(.key == $k) | .labels) |= (. + $d[0].labels | unique)'
   body='[]'
 elif [ "$method" = DELETE ] && [[ $path =~ ^$GH/issues/([0-9]+)/labels/(.+)$ ]]; then
-  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
+  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]//%3A/:}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
   body='[]'
 elif [ "$method" = PUT ] && [[ $path =~ ^$GL/issues/([0-9]+)$ ]]; then
   upd --arg k "${BASH_REMATCH[1]}" --slurpfile d "$data" '
@@ -552,7 +552,7 @@ expect_code 3
 expect_has "OUTCOME needs-human rework"
 expect_eq "$(calls)" 0
 comments_of 7 | grep -q 'diverged' && ok || bad "the comment does not say why"
-expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-rework"
+expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-rework,regent-why:question"
 
 # ================================================================== max rounds
 name="rework.max_rounds reached → regent-needs-human, no session, no worktree"
@@ -562,7 +562,7 @@ note 1 alice "One more"
 tick
 expect_code 3
 expect_eq "$(calls)" 0
-expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-review"
+expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-review,regent-why:rework"
 comments_of 7 | tail -n 1 | grep -q '^Regent autopilot: rework.max_rounds (2) reached' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
 [ -e "$WTROOT/$W" ] && bad "a worktree created" || ok
 name="… then skipped while regent-needs-human is on"
@@ -619,7 +619,7 @@ AUTOPILOT: NEEDS HUMAN"'
 tick
 expect_code 3
 expect_has "OUTCOME needs-human rework"
-expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-rework"
+expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-rework,regent-why:question"
 comments_of 7 | grep -q 'Change AC-1 to PONG?' && ok || bad "the question"
 comment 7 alice "Keep pong."
 person_label 7 -regent-needs-human
@@ -744,7 +744,7 @@ tick
 expect_code 3
 expect_has "OUTCOME needs-human rework"
 expect_eq "$(calls)" 0
-expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-rework"
+expect_eq "$(labels_of 7)" "regent,regent-needs-human,regent-rework,regent-why:question"
 comments_of 7 | grep -q 'rework round 1 could not start' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
 comments_of 7 | grep -q 'failed in ai/specs/demo.md .*may have touched the same lines.* git said: .' && ok || bad "the conflicting file is not named: $(comments_of 7 | tail -n 1)"
 comments_of 7 | grep -q 'revert it yourself' && ok || bad "no instruction to revert by hand"

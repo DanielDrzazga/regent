@@ -66,7 +66,7 @@ elif [ "$method" = POST ] && [[ $path =~ ^$GH/issues/([0-9]+)/labels$ ]]; then
   touch_issue "$k"; body='[]'
 elif [ "$method" = DELETE ] && [[ $path =~ ^$GH/issues/([0-9]+)/labels/(.+)$ ]]; then
   k=${BASH_REMATCH[1]}
-  upd --arg k "$k" --arg l "${BASH_REMATCH[2]}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
+  upd --arg k "$k" --arg l "${BASH_REMATCH[2]//%3A/:}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
   touch_issue "$k"; body='[]'
 elif [ "$method" = POST ] && [[ $path =~ ^$GH/issues/([0-9]+)/comments$ ]]; then
   k=${BASH_REMATCH[1]}; t=$(tick_clock)

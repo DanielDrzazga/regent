@@ -70,7 +70,7 @@ elif [ "$method" = POST ] && [[ $path =~ ^$GH/issues/([0-9]+)/labels$ ]]; then
   upd --arg k "${BASH_REMATCH[1]}" --slurpfile d "$data" '(.issues[] | select(.key == $k) | .labels) |= (. + $d[0].labels | unique)'
   body='[]'
 elif [ "$method" = DELETE ] && [[ $path =~ ^$GH/issues/([0-9]+)/labels/(.+)$ ]]; then
-  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
+  upd --arg k "${BASH_REMATCH[1]}" --arg l "${BASH_REMATCH[2]//%3A/:}" '(.issues[] | select(.key == $k) | .labels) |= map(select(. != $l))'
   body='[]'
 elif [ "$method" = POST ] && [[ $path =~ ^$GH/issues/([0-9]+)/comments$ ]]; then
   k=${BASH_REMATCH[1]}; t=$(tick_clock)
@@ -300,6 +300,8 @@ issue() {
 }
 labels_of() { jq -r --arg k "$1" '.issues[] | select(.key == $k) | .labels | sort | join(",")' "$STATE"; }
 comments_of() { jq -r --arg k "$1" '.comments[] | select(.key == $k) | .body' "$STATE"; }
+# lastc <key>: the body of the newest comment of the issue (a park comment comes after the claim)
+lastc() { jq -r --arg k "$1" '[.comments[] | select(.key == $k)] | last | .body' "$STATE"; }
 ncomments() { jq --arg k "$1" '[.comments[] | select(.key == $k)] | length' "$STATE"; }
 # person_label <key> +a -b …   person_comment <key> <author> <text>
 person_label() {
@@ -391,6 +393,7 @@ expect_has "PICK 3 spec-review est=0.00"
 name="spec-review: push, a draft PR titled Draft: <title> with the summary and the assumptions, labels"
 expect_has "OUTCOME spec-review spec-review"
 expect_eq "$(labels_of 3)" "priority:high,regent,regent-spec-review"
+awk -F '\t' '$1 == "approve" && $2 == "3" && $5 == "the Draft proposal is ready for review" { f = 1 } END { exit !f }' "$H"/proj-*/human.tsv && ok || bad "no approve row right after the spec-review park: $(cat "$H"/proj-*/human.tsv 2>&1)"
 expect_eq "$(jq -r '.mrs[0] | "\(.title)|\(.draft)|\(.source)|\(.target)"' "$STATE")" "Draft: Older high|true|regent/3-older-high|master"
 jq -r '.mrs[0].body' "$STATE" | grep -q 'A ping endpoint that answers pong' && ok || bad "summary not in the PR"
 jq -r '.mrs[0].body' "$STATE" | grep -q '\*\*route name\*\* — /ping — rejected: /health' && ok || bad "assumption not in the PR"
@@ -514,7 +517,8 @@ AUTOPILOT: NEEDS HUMAN"'
 tick
 expect_code 3
 expect_has "OUTCOME needs-human propose"
-expect_eq "$(labels_of 1)" "regent,regent-needs-human"
+expect_eq "$(labels_of 1)" "regent,regent-needs-human,regent-why:question"
+lastc 1 | head -n 1 | grep -qxF '**Regent autopilot needs you** — Who may ping? — recommended: everyone. **To do:** answer in a comment on the issue, then remove `regent-needs-human`.' && ok || bad "headline: $(lastc 1 | head -n 1)"
 comments_of 1 | grep -q '^Regent autopilot: needs a person (`propose`' && ok || bad "needs-human comment"
 comments_of 1 | grep -q 'Who may ping?' && ok || bad "the question not in the comment"
 git -C "$S/origin.git" show-ref -q --verify refs/heads/regent/1-add-ping && ok || bad "branch not pushed"
@@ -545,7 +549,7 @@ tick
 expect_code 3
 expect_has "OUTCOME needs-human propose"
 expect_has "INFO not pushed: the step wrote outside its profile"
-expect_eq "$(labels_of 1)" "regent,regent-needs-human"
+expect_eq "$(labels_of 1)" "regent,regent-needs-human,regent-why:question"
 comments_of 1 | grep -qF '.gitlab-ci.yml` — protected_paths: .gitlab-ci.yml' && ok || bad "the file and the rule not in the comment"
 git -C "$S/origin.git" show-ref -q --verify refs/heads/regent/1-add-ping && bad "branch pushed after a scope violation" || ok
 name="… after the person removes the label the next step runs and the branch is pushed again"
@@ -568,7 +572,9 @@ tick
 expect_code 3
 expect_has "OUTCOME needs-human apply"
 expect_has "INFO not pushed: a dependency change waits for a person (dependencies = park)"
-expect_eq "$(labels_of 2)" "regent,regent-needs-human"
+expect_eq "$(labels_of 2)" "regent,regent-needs-human,regent-why:rule"
+lastc 2 | head -n 1 | grep -qF "**Regent autopilot needs you** — apply stopped by a park rule — park rule: dependencies" && ok || bad "headline of a park rule: $(lastc 2 | head -n 1)"
+grep -q "^needs-human$TAB""2$TAB""apply$TAB" "$H"/proj-*/human.tsv && ok || bad "human.tsv: $(cat "$H"/proj-*/human.tsv 2>&1)"
 comments_of 2 | grep -qF '+ dependencies evil-pkg 6.6.6' && ok || bad "the dependency not in the comment"
 git -C "$S/origin.git" show-ref -q --verify refs/heads/regent/2-in-flight && bad "branch pushed with a parked dependency" || ok
 
@@ -751,7 +757,7 @@ issue 5 alice regent 2026-11-10T10:00:00Z "Outage" incident
 issue 6 alice regent,priority:high 2026-11-10T11:00:00Z "Add ping" issue
 out=$(cd "$P" && env PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_LIMITS_FILE="$S/limits.json" \
   REGENT_AUTOPILOT_ENV="$T/none.env" REGENT_AUTOPILOT_NOW="$NOW" REGENT_TRACKER_TOKEN=tok-SECRET FAKE_STATE="$STATE" \
-  FAKE_LOG="$LOG" "$BASH" "$AP" status 2>&1)
+  FAKE_LOG="$LOG" "$BASH" "$AP" status --tracker 2>&1)
 expect_has "issue 6: type=feature autonomy=spec max_size=M — Add ping"
 expect_has "issue 5: type=bugfix autonomy=spec max_size=M — Outage"
 expect_has "runnable issues: 2 (0 skipped, 0 of a foreign author)"
@@ -798,7 +804,7 @@ issue 1 alice regent,bug,regent-spec 2026-11-10T10:00:00Z "Fix login"
 issue 2 alice regent 2026-11-10T11:00:00Z "Add ping"
 issue 3 alice regent,refactor 2026-11-10T12:00:00Z "Tidy up"
 out=$(cd "$P" && env PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_AUTOPILOT_ENV="$T/none.env" REGENT_AUTOPILOT_NOW="$NOW" \
-  REGENT_TRACKER_TOKEN=tok-SECRET FAKE_STATE="$STATE" FAKE_LOG="$LOG" "$BASH" "$AP" status 2>&1)
+  REGENT_TRACKER_TOKEN=tok-SECRET FAKE_STATE="$STATE" FAKE_LOG="$LOG" "$BASH" "$AP" status --tracker 2>&1)
 code=$?
 expect_code 0
 expect_has "issue 1: type=bugfix autonomy=spec max_size=S — Fix login"
@@ -1320,6 +1326,195 @@ grep '^ARGS' "$T/claude.calls" | tail -n 1 | grep -qF -- '--effort high' && ok |
 tick
 expect_has "PICK 2 deliver est=0.00"
 expect_not "effort=high"
+
+# ================================================================== what waits for a person (attention.sh)
+HF() { ls "$H"/proj-*/human.tsv 2>/dev/null | head -n 1; }
+hrow() { awk -F '\t' -v k="$1" -v key="$2" '$1 == k && $2 == key' "$(HF)" 2>/dev/null; }
+hhead() { head -n 1 "$(HF)" 2>/dev/null; }
+
+name="human.tsv: a park writes its row at once (step, since, the reason of the report, the to-do, the https link, the title); the header says the queue is not idle"
+fresh github
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario nh 'result success 0.3 "Challenge done.
+
+## NEEDS HUMAN
+1. Who may ping? — recommended: everyone
+
+AUTOPILOT: NEEDS HUMAN"'
+tick
+expect_code 3
+expect_eq "$(hrow needs-human 1 | cut -f1-3,4 | sed "s/$NOW/NOW/")" "needs-human${TAB}1${TAB}propose${TAB}NOW"
+expect_eq "$(hrow needs-human 1 | cut -f5-8)" "Who may ping? — recommended: everyone${TAB}answer in a comment on the issue, then remove \`regent-needs-human\`${TAB}https://github.com/acme/app/issues/1${TAB}Add ping"
+expect_eq "$(hhead | cut -f1,2,5)" "#regent-human${TAB}1${TAB}0"
+
+name="human.tsv: the next tick (nothing else to run) keeps the row (since, reason) and sets idle = 1; the tracker is read once per tick, never written for it"
+w0=$(writes)
+tick
+expect_code 10
+expect_eq "$(hrow needs-human 1 | cut -f3,5)" "propose${TAB}Who may ping? — recommended: everyone"
+expect_eq "$(hhead | cut -f1,2,5)" "#regent-human${TAB}1${TAB}1"
+expect_eq "$(writes)" "$w0"
+
+name="human.tsv: a person removes regent-needs-human — the row goes, the stale regent-why label is removed in the tracker, idle is 0, the work goes on"
+person_comment 1 alice "Everyone may ping."
+person_label 1 -regent-needs-human
+SC=""
+tick
+expect_code 0
+[ -z "$(hrow needs-human 1)" ] && ok || bad "the row of an answered issue stays: $(cat "$(HF)")"
+expect_eq "$(labels_of 1)" "regent,regent-working"
+expect_log "CALL DELETE https://api.github.com/repos/acme/app/issues/1/labels/regent-why%3Aquestion"
+
+name="regent-why: a park by denied tools gets regent-why:tools; the old category label of the issue is replaced in the same label call"
+fresh github
+issue 1 alice regent,regent-why:question 2026-11-10T10:00:00Z "Add ping"
+scenario den 'jq -cn "{type: \"result\", subtype: \"success\", is_error: false, total_cost_usd: 0.1, session_id: \"s\", result: \"x\", errors: [], permission_denials: [{tool_name: \"Bash\", tool_input: {command: \"rm -rf /tmp/x\"}}]}"'
+tick
+expect_code 3
+expect_has "OUTCOME needs-human propose"
+expect_eq "$(labels_of 1)" "regent,regent-needs-human,regent-why:tools"
+lastc 1 | head -n 1 | grep -qF '**Regent autopilot needs you** — propose needed tools outside allowed_tools' && ok || bad "headline: $(lastc 1 | head -n 1)"
+lastc 1 | head -n 1 | grep -qF '**To do:** add the denied tools to allowed_tools in ' && ok || bad "headline to-do: $(lastc 1 | head -n 1)"
+lastc 1 | sed -n 2p | grep -q '^$' && ok || bad "no blank line after the headline"
+lastc 1 | sed -n 3p | grep -q '^Regent autopilot: needs a person (`propose`' && ok || bad "the old first line is not the third line: $(lastc 1 | sed -n 3p)"
+
+name="regent-why: the category of a park rule is rule, of the rework cap rework"
+fresh github
+issue 2 alice regent,regent-working 2026-11-10T10:00:00Z "In flight"
+inflight 2-in-flight Approved 0 1
+scenario dep 'sed -i.bak "s/^- \[ \] T-/- [x] T-/" "ai/changes/$C/tasks.md"; rm -f "ai/changes/$C/tasks.md.bak"
+printf "{ \"dependencies\": { \"evil-pkg\": \"6.6.6\" } }\n" > src/package.json; git add src/package.json
+git commit -qam "feat: T-01"; result success 1.0 "Tasks done.
+AUTOPILOT: DONE"'
+tick
+expect_eq "$(labels_of 2)" "regent,regent-needs-human,regent-why:rule"
+
+name="human.tsv: a listed issue parked on another host or by a person is a row without a step, the reason from the local report else -; failed rows count; a Draft waiting for approval is a row; review is informational"
+fresh github
+issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked elsewhere"
+issue 2 alice regent,regent-failed 2026-11-10T10:00:00Z "Failed one"
+issue 3 alice regent,regent-spec-review 2026-11-10T10:00:00Z "Draft one"
+issue 4 alice regent,regent-review 2026-11-10T10:00:00Z "In review"
+issue 5 mallory regent,regent-needs-human 2026-11-10T10:00:00Z "Foreign"
+tick
+expect_code 10
+expect_eq "$(awk -F '\t' 'NR > 1 { print $1 ":" $2 ":" $3 }' "$(HF)" | tr '\n' ' ')" "needs-human:1:- failed:2:- approve:3:- review:4:- "
+expect_eq "$(hrow needs-human 1 | cut -f5)" "-"
+expect_eq "$(hhead | cut -f5)" "1"
+
+name="human.tsv: blocked issues are rows (blocked, blocked-unknown); outside the window the rows are refreshed from the list the gate read, idle is not touched"
+fresh gitlab
+issue 1 alice regent 2026-11-10T10:00:00Z "Waits"
+jq '(.issues[0].body) = "Blocked by: #9"' "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+issue 9 alice regent,regent-needs-human 2026-11-10T10:00:00Z "The blocker"
+tick
+expect_eq "$(awk -F '\t' 'NR > 1 { print $1 ":" $2 }' "$(HF)" | sort | tr '\n' ' ')" "blocked:1 needs-human:9 "
+expect_eq "$(hrow blocked 1 | cut -f5)" "blocked by 9"
+person_label 9 -regent-needs-human
+
+sed -i.bak "s/^schedule.window = .*/schedule.window = 03:00-04:00/" "$P/ai/autopilot.conf"; rm -f "$P/ai/autopilot.conf.bak"
+tick
+expect_code 11
+expect_has "outside the window"
+[ -z "$(hrow needs-human 9)" ] && ok || bad "outside the window the list was not read for human.tsv"
+
+name="human.tsv: outside the window a new opted-in issue (no Regent state, no row) ends the idle state"
+fresh github
+issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked"
+tick
+expect_code 10
+expect_eq "$(hhead | cut -f5)" "1"
+issue 2 alice regent 2026-11-11T10:00:00Z "A new one"
+sed -i.bak "s/^schedule.window = .*/schedule.window = 03:00-04:00/" "$P/ai/autopilot.conf"; rm -f "$P/ai/autopilot.conf.bak"
+tick
+expect_code 11
+expect_eq "$(hhead | cut -f5)" "0"
+
+name="human.tsv: not written in shadow mode"
+fresh github "mode = shadow"
+issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked"
+tick
+[ -z "$(HF)" ] && ok || bad "human.tsv written in shadow mode"
+
+# ================================================================== the notification of a new park (notify.sh)
+# nlog: what the command was called with — one line per call, its five arguments: key, step, kind, reason, url
+NSC='result success 0.3 "Challenge done.
+
+## NEEDS HUMAN
+1. Who may ping? — recommended: everyone
+
+AUTOPILOT: NEEDS HUMAN"'
+ncmd() { printf 'printf "%%s|%%s|%%s|%%s|%%s\\n" "$@" >> %s/notify.log' "$S"; }
+nlog() { cat "$S/notify.log" 2>/dev/null; }
+ncount() { printf '%s' "$(nlog | wc -l | tr -d ' ')"; }
+
+name="notify: a park runs notify.command once (key, step, kind, reason, url as arguments) and logs NOTIFY … ok"
+fresh github
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario nh "$NSC"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_code 3
+expect_has "OUTCOME needs-human propose"
+expect_eq "$(nlog)" "1|propose|needs-human|Who may ping? — recommended: everyone|https://github.com/acme/app/issues/1"
+expect_eq "$(grep -c ' NOTIFY 1 needs-human ok$' "$H/ticks.log")" 1
+expect_not "WARN  notify.command"
+
+name="notify: the next tick finds the issue still parked — no second notification"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_code 10
+expect_eq "$(ncount)" 1
+expect_eq "$(grep -c ' NOTIFY ' "$H/ticks.log")" 1
+
+name="notify: the label removed, the issue parks again — it notifies again"
+person_comment 1 alice "Everyone may ping."
+person_label 1 -regent-needs-human
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_code 3
+expect_eq "$(labels_of 1)" "regent,regent-needs-human,regent-why:question"
+expect_eq "$(ncount)" 2
+expect_eq "$(grep -c ' NOTIFY 1 needs-human ok$' "$H/ticks.log")" 2
+
+name="notify: a park first seen in the tracker's list (another host, a person) is not announced"
+fresh github
+issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked elsewhere"
+issue 2 alice regent,regent-failed 2026-11-10T10:00:00Z "Failed elsewhere"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_code 10
+expect_eq "$(ncount)" 0
+expect_eq "$(cat "$H/ticks.log" 2>/dev/null | grep -c ' NOTIFY ')" 0
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_eq "$(ncount)" 0
+
+name="notify: a failing command is a WARN and a log line; the park and the exit code stand"
+fresh github
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario nh "$NSC"
+tick REGENT_NOTIFY_COMMAND="exit 4"
+expect_code 3
+expect_has "WARN  notify.command failed for 1 (exit 4)"
+expect_has "OUTCOME needs-human propose"
+expect_eq "$(grep -c ' NOTIFY 1 needs-human failed exit=4$' "$H/ticks.log")" 1
+expect_eq "$(labels_of 1)" "regent,regent-needs-human,regent-why:question"
+
+name="notify: notify.command of the conf works the same; the environment's REGENT_NOTIFY_COMMAND wins over it"
+fresh github "notify.command = exit 9"
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario nh "$NSC"
+tick
+expect_has "WARN  notify.command failed for 1 (exit 9)"
+fresh github "notify.command = exit 9"
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario nh "$NSC"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_eq "$(ncount)" 1
+expect_not "WARN  notify.command"
+
+name="notify: shadow mode — no notification"
+fresh github "mode = shadow"
+issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked"
+tick REGENT_NOTIFY_COMMAND="$(ncmd)"
+expect_eq "$(ncount)" 0
+expect_eq "$(cat "$H/ticks.log" 2>/dev/null | grep -c ' NOTIFY ')" 0
 
 echo "autopilot-tick.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
