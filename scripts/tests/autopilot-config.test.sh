@@ -507,6 +507,11 @@ expect_has "waiting for you: unknown — no tick has read the tracker yet (statu
 expect_not "waiting for you ("
 expect_eq "$(grep -c '^CALL' "$CURL_LOG")" 0
 
+name="status: no lock directory and no state at all — nothing on stderr"
+rm -rf "$PD"
+err=$(cd "$P" && env HOME="$T/userhome" PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_AUTOPILOT_ENV="$ENVF" REGENT_AUTOPILOT_NOW="$STAT_NOW" "$BASH" "$AP" status 2>&1 >/dev/null)
+out=$err; expect_eq "$err" ""
+
 name="status: stopped, outside the window and shadow follow the same rule as the board"
 touch "$H/STOP"; printf 'stopped by test\n' > "$H/STOP"
 run "$STAT_NOW" status; expect_has "state: Stopped — stopped by test · autopilot.sh resume removes it"

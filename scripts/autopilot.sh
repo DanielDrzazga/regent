@@ -645,7 +645,7 @@ EOF
   if [ -n "$lim" ]; then
     ST_LABEL="Limits${LIMITS_UNTIL:+ until $(_status_when "$LIMITS_UNTIL" "$now")}"; ST_DETAIL="$limtext$waiting"; return 0
   fi
-  if read -r h p e < "$pd/lock/owner" 2>/dev/null; then
+  if [ -f "$pd/lock/owner" ] && { read -r h p e < "$pd/lock/owner"; } 2>/dev/null; then
     tick="a tick is running since $(_status_when "$e" "$now")${h:+ on $h}"
   fi
   if [ "$CFG_MODE" = shadow ]; then
