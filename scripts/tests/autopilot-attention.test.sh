@@ -322,5 +322,23 @@ name="_doctor_tools-style list match and label loops tolerate spaces and globs"
 reset
 run 'ATTN_WRITE=1; PICK_LABELS="regent-why:rule,*,regent"; attn_prepare needs-human question /dev/null x; printf "%s" "$ATTN_WHY"'
 expect_eq "$out" "+regent-why:question -regent-why:rule"
+
+# ------------------------------------------------------------------ a park from before 2.3.0, first seen by the list
+printf 'Regent autopilot: `apply` needed tools outside `allowed_tools` in ai/autopilot.conf (denied):\n\nBash: git diff --stat backend/.env.example\nBash: git diff HEAD -- docs\nBash: third one\n\nWiden `allowed_tools`.\n' > "$R/tools2.md"
+name="attn_reason: a first line that ends with a colon takes the first two items of the list after it"
+run "attn_reason $R/tools2.md"
+expect_eq "$out" "apply needed tools outside allowed_tools in ai/autopilot.conf (denied): Bash: git diff --stat backend/.env.example; Bash: git diff HEAD -- docs"
+run "attn_clean \"\$(attn_reason $R/tools2.md)\" | wc -c | tr -d ' '"
+[ "$out" -le 161 ] && ok || bad "longer than 160 bytes: $out"
+run "attn_reason $R/tools.md"; expect_has "(denied): Bash(rm -rf x)"
+run "attn_reason $R/plain.md"; expect_eq "$out" "Something plain went wrong."
+
+name="attn_list: a needs-human issue the file does not know (parked before 2.3.0) gets the reason and the to-do from its report"
+reset
+run 'ATTN_WRITE=1; _wt_report() { echo "'"$R"'/tools2.md"; }
+  printf "1\talice\tregent,regent-needs-human\t2026-11-10T10:00:00Z\tOld park\t2026-11-10T10:00:00Z\t\n" > "$TICK_TMP/list.queue"
+  attn_list "$(cat "$TICK_TMP/list.queue")"'
+grep -q "^needs-human${TAB}1${TAB}-${TAB}[0-9]*${TAB}apply needed tools outside allowed_tools in ai/autopilot.conf (denied): Bash: git diff --stat backend/.env.example; Bash: git diff HEAD" "$HF" && ok || bad "reason: $(cat "$HF")"
+grep -q "${TAB}add the denied tools to allowed_tools in .*, then remove .regent-needs-human.${TAB}" "$HF" && ok || bad "todo: $(cat "$HF")"
 echo "autopilot-attention.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

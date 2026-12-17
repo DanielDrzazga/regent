@@ -76,10 +76,19 @@ _attn_first_question() {
        on && match($0, /^[ \t]*[0-9]+\.[ \t]+/) { s = substr($0, RLENGTH + 1); gsub(/[*`]/, "", s); print s; exit }' "$1" 2>/dev/null
 }
 
+# _attn_items <report>: the first two lines of the block that follows a first line ending with a colon (the denied
+# tools of a report, say), bullets and backticks off, joined with "; " — nothing when the first line does not end so
+_attn_items() {
+  awk 'NF && !seen { seen = 1; l = $0; gsub(/[*`]/, "", l); sub(/[ \t]+$/, "", l); if (l !~ /:$/) exit; next }
+       seen && !on { if (NF) on = 1; else next }
+       on { if (!NF || n >= 2) exit; s = $0; gsub(/[`]/, "", s); sub(/^[ \t]*[-*][ \t]+/, "", s); sub(/[ \t]+$/, "", s); out = out (n ? "; " : "") s; n++ }
+       END { print out }' "$1" 2>/dev/null
+}
+
 # attn_reason <report>: one line — the first question of a NEEDS HUMAN section, else the first line of the report; a
 # park rule's report names the rules that stopped the step
 attn_reason() {
-  local r rules=""
+  local r it rules=""
   [ -f "${1:-}" ] || return 0
   if grep -q 'stopped by a park rule' "$1" 2>/dev/null; then
     grep -q '^\*\*Dependencies\*\*' "$1" && rules="dependencies"
@@ -88,7 +97,7 @@ attn_reason() {
     return 0
   fi
   r=$(_attn_first_question "$1")
-  [ -n "$r" ] || r=$(_reason "$1")
+  if [ -z "$r" ]; then r=$(_reason "$1"); it=$(_attn_items "$1"); [ -z "$it" ] || r="$r $it"; fi
   printf '%s' "$r"
 }
 
@@ -294,7 +303,7 @@ EOF
     else
       step=-; since=$now
       reason=-; [ "$kind" != needs-human ] && [ "$kind" != failed ] || reason=$(attn_clean "$(attn_reason "$(_wt_report "$key" 2>/dev/null)")")
-      todo=$(attn_todo "$kind" question)
+      todo=$(attn_todo "$kind" "$(attn_cat "$(_wt_report "$key" 2>/dev/null)")")
     fi
     url=$(_issue_link "$key" 2>/dev/null)
     _attn_row "$kind" "$key" "$step" "$since" "$reason" "$todo" "$url" "$title" >> "$ok"
