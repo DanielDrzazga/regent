@@ -1818,7 +1818,8 @@ GitLab — `git push -o merge_request.create -o merge_request.target=<base> -o m
 (the push needs a remote that accepts push options, as GitLab does), then `mr-create` sets the description through
 the REST API and `mr-ready` drops the `Draft:` prefix. Trello and Jira — the push only; the comment names the branch. The
 description at `deliver`: the "MR description" section of the verify session's report (Stage 9) when present, else
-the goal from `proposal.md` with the stage and AC tables from `verification.md`; always the verdict, every
+the goal from `proposal.md` with the stage and AC tables from `verification.md` — each stage and each AC once, with its
+last status over the rounds (a re-run writes only what it repeated); always the verdict, every
 `ASSUMPTION (autopilot)`, the issue's total cost from the ledger and `Closes #<key>` (Trello: the card URL, Jira: `Closes <KEY>`). Both
 MR descriptions (the Draft and the ready one) end with the collapsed "What autopilot ran" block of the
 [audit log](#audit-log), and a `needs-human` or `failed` comment ends with the last 10 Bash commands. A push

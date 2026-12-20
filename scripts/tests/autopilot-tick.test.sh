@@ -992,6 +992,83 @@ jq -r '.mrs[0].body' "$STATE" | grep -q 'route name' && ok || bad "assumptions n
 jq -r '.mrs[0].body' "$STATE" | grep -qx 'Closes #5' && ok || bad "Closes not in the MR"
 grep -qx 'PUSHOPT merge_request.title=Fix login' "$PUSHLOG" && ok || bad "deliver push options"
 
+name="the PR after a re-verify: each stage and each AC with its last status over the rounds"
+fresh github "autonomy = mr"
+issue 2 alice regent,regent-working 2026-11-10T10:00:00Z "In flight"
+inflight 2-in-flight Approved 1 1
+(cd "$WTROOT/2-in-flight" && h=$(git rev-parse HEAD) && cat > ai/changes/2-in-flight/verification.md <<VER
+# Verification: 2-in-flight
+
+Verdict: PASS
+Date: 2026-11-16
+Commit HEAD: $h
+
+## Run 1 — 2026-11-15
+
+Verdict: FAIL
+Commit HEAD: $h
+
+| # | Stage | Status |
+|---|-------|--------|
+| 1 | Tests | ⚠️ run one |
+| 2 | Spec Compliance | ✅ 2/2 |
+| 3 | Code Review | 🔴 open question |
+| 6 | Security Review | ✅ |
+
+### AC coverage (from Stage 2)
+
+| REQ/AC | Test | Status |
+|--------|------|--------|
+| REQ-001/AC-1 | ping.test.ts › pong | ⚠️ PARTIAL |
+| REQ-001/AC-2 | ping.test.ts › twice | ✅ |
+
+### Issues
+
+| File | Note |
+|------|------|
+| src/a.ts | not a stage |
+
+## Re-verify 2 — 2026-11-16
+
+Verdict: PASS
+Commit HEAD: $h
+
+| # | Stage | Status |
+|---|-------|--------|
+| 1 | Tests | ✅ run two |
+| 3 | Code Review | ✅ answered |
+
+### AC coverage (changed rows)
+
+| REQ/AC | Test | Status |
+|--------|------|--------|
+| REQ-001/AC-1 | ping.test.ts › pong again | ✅ |
+VER
+git add -f ai/changes/2-in-flight/verification.md && git commit -qm "docs: verify 2-in-flight")
+tick
+expect_has "PICK 2 deliver est=0.00"
+body=$(jq -r '.mrs[0].body' "$STATE")
+expect_eq "$(printf '%s\n' "$body" | sed -n '/^## Verification/,/^### Acceptance/p' | grep '^|')" "| # | Stage | Status |
+|---|-------|--------|
+| 1 | Tests | ✅ run two |
+| 2 | Spec Compliance | ✅ 2/2 |
+| 3 | Code Review | ✅ answered |
+| 6 | Security Review | ✅ |"
+expect_eq "$(printf '%s\n' "$body" | sed -n '/^### Acceptance criteria/,/^## Decisions/p' | grep '^|')" "| REQ/AC | Test | Status |
+|--------|------|--------|
+| REQ-001/AC-1 | ping.test.ts › pong again | ✅ |
+| REQ-001/AC-2 | ping.test.ts › twice | ✅ |"
+
+name="… one round in the older layout (## AC coverage, no run heading): the same tables"
+fresh github "autonomy = mr"
+issue 2 alice regent,regent-working 2026-11-10T10:00:00Z "In flight"
+inflight 2-in-flight Approved 1 1 PASS
+tick
+body=$(jq -r '.mrs[0].body' "$STATE")
+expect_eq "$(printf '%s\n' "$body" | grep '^| [0-9]')" "| 1 | Tests | ✅ |
+| 6 | Security Review | ✅ |"
+expect_eq "$(printf '%s\n' "$body" | grep -c '^| REQ-001/AC-1 | ping.test.ts › pong | ✅ |$')" 1
+
 # ================================================================== step outcomes and safety (H4)
 name="denials = warn: an advanced step's comment counts its denied tool calls"
 fresh github "denials = warn" "autonomy = mr"
