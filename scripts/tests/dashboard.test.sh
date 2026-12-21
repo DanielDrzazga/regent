@@ -264,6 +264,9 @@ echo "- [ ] T-03: [BE] new — no REQ: x — verification: y" >> "$C/doing/tasks
 hookrun "$P" turn; expect_code 0
 [ -f "${D2}.pending" ] && ok || bad "no .pending for the running build"
 [ "$s1" = "$(cksum < "${D2}data.js")" ] && ok || bad "built despite the lock"
+hookrun "$P" start; hookrun "$P" turn
+req=$(cat "${D2}.pending" 2>/dev/null)
+[ "$req" = full ] && ok || bad "a full build asked for during a build is recorded as '$req', not as full"
 rmdir "${D2}.lock"
 
 name="hook: tools throttled to one build per 20 s"
