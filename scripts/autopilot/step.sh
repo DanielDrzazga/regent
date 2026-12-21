@@ -144,11 +144,14 @@
 #                                  for the window limits_hit_window names (as judge)
 # Environment: REGENT_AUTOPILOT_STEP_TIMEOUT — seconds before a session is killed (default 10800 = 3 h);
 #   REGENT_AUTOPILOT_STOP_POLL — seconds between two looks at the kill switch file while a session runs (default 30);
+#   REGENT_AUTOPILOT_BOARD_EVERY — seconds between two builds of the project's board while a session runs (default 180);
 #   REGENT_AUTOPILOT_PLUGIN_DIR — passed to claude as --plugin-dir (a plugin checkout instead of the installed one).
 
 STEP_TIMEOUT=${REGENT_AUTOPILOT_STEP_TIMEOUT:-10800}
 STOP_POLL=${REGENT_AUTOPILOT_STOP_POLL:-30}
 case "$STOP_POLL" in ''|*[!0-9]*|0) STOP_POLL=30 ;; esac
+BOARD_EVERY=${REGENT_AUTOPILOT_BOARD_EVERY:-180}
+case "$BOARD_EVERY" in ''|*[!0-9]*|0) BOARD_EVERY=180 ;; esac
 LIMIT_RE='usage limit|rate[ _-]?limit|limit reached|hit your [a-z ]*limit|limit will reset|resets at'
 SDD_CHECK="$HERE/sdd-check.sh"
 PLUGIN_ROOT=$(cd "$HERE/.." && pwd)
@@ -674,7 +677,7 @@ session_env() {
   # the audit log of scripts/hooks/autopilot-audit.sh (scripts/autopilot/audit.sh)
   ENVARGS+=("REGENT_AUTOPILOT_AUDIT=$WT/.autopilot/audit.jsonl")
   # no board of its own: the worktree has ai/docs/, so the dashboard hook would build one more board (and a row on the
-  # home page) per issue; the project's own board already shows the worktree's change and the autopilot strip
+  # home page) per issue; the runner builds the project's own board, with the worktree's change (board_build)
   ENVARGS+=(REGENT_DASHBOARD=0)
   # no git credential helper: an empty credential.helper resets the list (URL-scoped helpers too), so `git credential
   # fill` under Bash(git:*) gets nothing from the machine's keychain or store; no prompt. Defense in depth — a
@@ -751,8 +754,21 @@ session_prompt() {
   esac
 }
 
+# --- the project's board ---------------------------------------------------------------------------------------
+# A session builds no board (session_env) and nobody may have the project open in Claude Code, so the runner builds it:
+# before a session, every BOARD_EVERY s while it runs, and at the end of the tick (tick_end). A full build: only that
+# one reads the changes of other worktrees. Offline, without the runner's secrets, output dropped; a build that fails
+# changes nothing for the tick.
+# board_on: not in shadow mode, with the dashboard option off or without <SD>/docs (the hook's rules); project root
+board_on() {
+  shadow_on && return 1
+  [ -d "$SD/docs" ] || return 1
+  [ "$(. "$HERE/lib/regent-options.sh"; opt_value REGENT_DASHBOARD dashboard)" != 0 ]
+}
+board_build() { _noenv bash "$HERE/dashboard.sh" --hook start </dev/null >/dev/null 2>&1; }
+
 run_session() {
-  local c=$1 step=$2 prompt=$3 budget=$4 stamp pid wd rc
+  local c=$1 step=$2 prompt=$3 budget=$4 stamp pid wd rc root board=0
   ap_write "the claude session ($step)" || return 1
   stamp=$(ap_now)
   SESSION_OUT="$WT/.autopilot/$step-$stamp.jsonl"
@@ -763,20 +779,26 @@ run_session() {
   if [ "$step" = triage ]; then rm -f "$WT/.autopilot/ignored.before"; else _ignored_snapshot "$WT/.autopilot/ignored.before"; fi
   if [ "$step" = triage ]; then triage_args "$prompt" "$budget"; else session_args "$prompt" "$budget"; fi
   session_env "$step" "$c"
+  root=$(pwd)
+  if board_on; then board=1; ( board_build & ); fi
   (
     cd "$WT" || exit 1
     set -m   # its own process group: the timeout and the kill switch kill claude and every child it started
     env "${ENVARGS[@]}" claude "${ARGS[@]}" > "$SESSION_OUT" 2> "$SESSION_LOG" < /dev/null &
     pid=$!
     set +m
-    # the watchdog: every STOP_POLL seconds the kill switch file (a remote stop writes it too), then the timeout
+    # the watchdog: every STOP_POLL seconds the kill switch file (a remote stop writes it too), then the timeout;
+    # in between the board, in the background — a slow build never delays a stop
     ( trap 'kill "${sp:-}" 2>/dev/null; exit 0' TERM
-      t=0
+      t=0; built=0
       while :; do
         n=$STOP_POLL; [ $((STEP_TIMEOUT - t)) -lt "$n" ] && n=$((STEP_TIMEOUT - t))
         sleep "$n" & sp=$!; wait "$sp"; t=$((t + n))
         if [ -e "$STOP_FILE" ]; then : > "$SESSION_OUT.stopped"; break; fi
         if [ "$t" -ge "$STEP_TIMEOUT" ]; then : > "$SESSION_OUT.timeout"; break; fi
+        if [ "$board" = 1 ] && [ $((t - built)) -ge "$BOARD_EVERY" ]; then
+          built=$t; ( cd "$root" && board_build & )
+        fi
       done
       kill -TERM -- "-$pid" 2>/dev/null; sleep 5 & sp=$!; wait "$sp"; kill -KILL -- "-$pid" 2>/dev/null ) &
     wd=$!

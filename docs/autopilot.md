@@ -1189,7 +1189,8 @@ tracker error (also a failed remote stop check) · `3` the step failed, was park
 Environment: `REGENT_AUTOPILOT_HOME` (the state directory, below), `REGENT_AUTOPILOT_ENV` (the secrets file; a project's own `autopilot.d/<project>.env` next to it wins over it — [several projects](#several-projects-on-one-machine)),
 `REGENT_LIMITS_FILE` (the rate-limit snapshot), `REGENT_AUTOPILOT_STEP_TIMEOUT` (seconds before a session is
 killed, default 10800), `REGENT_AUTOPILOT_STOP_POLL` (seconds between two looks at the kill switch while a session
-runs, default 30), `REGENT_AUTOPILOT_PROBE_TIMEOUT` (the probe's, default 120), `REGENT_AUTOPILOT_PLUGIN_DIR`
+runs, default 30), `REGENT_AUTOPILOT_BOARD_EVERY` (seconds between two builds of the project's [board](dashboard.md#running-it)
+while a session runs, default 180), `REGENT_AUTOPILOT_PROBE_TIMEOUT` (the probe's, default 120), `REGENT_AUTOPILOT_PLUGIN_DIR`
 (passed to `claude` as `--plugin-dir` — a plugin checkout instead of the installed one), `REGENT_AUTOPILOT_HOST`
 (the host name in the claim comments, default `hostname`), `REGENT_REPORT_WEBHOOK` (the
 [morning report](#the-morning-report)'s webhook, in the secrets file), `REGENT_AUTOPILOT_PROJECTS` (the [projects file](#several-projects-on-one-machine), default `~/.config/regent/autopilot.projects`), `REGENT_BUDGET_FIVE_HOUR_USD` and `REGENT_BUDGET_WEEKLY_USD` (in the secrets file: the [budgets of every project](#several-projects-on-one-machine) on this machine); for the tests `REGENT_AUTOPILOT_NOW` (epoch seconds as
@@ -1884,8 +1885,8 @@ A propose that ends with a `NEEDS HUMAN` question during the Challenge writes no
 [hook](#unattended-rules) turns them into the parameters line),
 `REGENT_AUTOPILOT_STEP`, `REGENT_AUTOPILOT_CHANGE` and `REGENT_AUTOPILOT_PROTECTED_PATHS` (the
 [write profile](#permissions) for the guard hook) set, `REGENT_DASHBOARD=0` (the worktree has `ai/docs/`, so the
-dashboard hook would build a board of its own per issue — the project's board shows the change under
-[On other branches](dashboard.md) and the autopilot strip), and
+dashboard hook would build a board of its own per issue — the runner keeps the project's board fresh instead, with the
+change under [On other branches](dashboard.md) and the autopilot strip), and
 `ANTHROPIC_API_KEY`, `REGENT_TRACKER_TOKEN`, `REGENT_TRELLO_KEY`, `REGENT_REPORT_WEBHOOK`, the runner's git
 credential (`REGENT_GIT_TOKEN`, `REGENT_GIT_USER`), `SSH_AUTH_SOCK`, `GIT_ASKPASS`, `SSH_ASKPASS` and a parent session's `CLAUDECODE`,
 `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT` removed; git's credential helpers reset ([isolation](#isolation)). `--allowedTools` is `allowed_tools` plus the skills' own

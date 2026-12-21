@@ -22,7 +22,7 @@ The hook returns at once (about 0.1 s) and leaves the build to a background proc
 Hooks run outside the model: no tokens, no plan limit. The board has one path per project,
 `~/.cache/regent/boards/<project>-<checksum>/index.html` (the plugin option `boards_dir` or `REGENT_BOARDS` changes the root), so a browser tab
 left open follows every session of the project. Two sessions in one project share the board: one build runs at
-a time, and a request during a build makes it run once more. When the last session ends nothing is left running;
+a time, and a request during a build makes it run once more (a full one when a full one was asked for). When the last session ends nothing is left running;
 the board keeps its last state.
 
 Every board also keeps the **home page across projects** up to date: `~/.cache/regent/boards/index.html` lists the
@@ -31,7 +31,9 @@ projects, what waits on you in any of them and a link to each board — one tab 
 
 The plugin option `dashboard` off, or `REGENT_DASHBOARD=0`, turns the background refresh off: the hook exits
 before any work — no build, no price fetch, no file. `/regent:dashboard` still builds the board on demand.
-Autopilot sessions run with `REGENT_DASHBOARD=0`: their worktrees get no board of their own.
+Autopilot sessions run with `REGENT_DASHBOARD=0`: their worktrees get no board of their own. The runner itself builds
+the project's board (full) before a session, every 3 minutes while it runs (`REGENT_AUTOPILOT_BOARD_EVERY`, seconds) and
+at the end of every tick that held the project's lock — not in shadow mode, and not with the switch above off.
 
 `/regent:dashboard` builds the board at once and opens it in the browser. Outside Claude Code, in the project root:
 
@@ -894,7 +896,8 @@ file runs in the browser.
 
 ## Limits
 
-- Live only while a Claude Code session of the project runs: the hooks rebuild the board after every turn.
+- Live only while a Claude Code session of the project runs (the hooks rebuild the board after every turn) or
+  autopilot works on it (at most 3 minutes behind).
   Outside a session (edits in the editor, a `git pull`) the board shows the last build — use `--watch` then.
   A headless `claude -p` run ends before its last refresh (Claude Code cancels the `Stop` hook on exit), so
   that run's final turn shows on the next build.

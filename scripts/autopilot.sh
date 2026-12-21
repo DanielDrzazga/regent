@@ -108,7 +108,8 @@
 #   autopilot.d/<project dir name>.env, wins over it (an explicit environment wins over both; config.sh);
 #   REGENT_AUTOPILOT_NOW — epoch seconds used as "now" (tests); REGENT_AUTOPILOT_STEP_TIMEOUT — seconds before a
 #   step's session is killed (default 10800); REGENT_AUTOPILOT_STOP_POLL — seconds between two looks at the kill
-#   switch while a session runs (default 30); REGENT_AUTOPILOT_PLUGIN_DIR — passed to claude as --plugin-dir;
+#   switch while a session runs (default 30); REGENT_AUTOPILOT_BOARD_EVERY — seconds between two builds of the
+#   project's board while a session runs (default 180); REGENT_AUTOPILOT_PLUGIN_DIR — passed to claude as --plugin-dir;
 #   REGENT_AUTOPILOT_HOST — the host name in the claim comments (default: hostname);
 #   REGENT_GIT_TOKEN, REGENT_GIT_USER — (env file) the runner's own git credential for the push host: no machine
 #   credential helper, none for the sessions (docs/autopilot.md#bot-account; doctor reports either way);
@@ -245,7 +246,7 @@ _log_line() {
 # shadow.log, after a `BLOCK <reason>` line for exit 12 — then exit. spent: this project's ledger lines whose 7th
 # column is this tick's id (REGENT_AUTOPILOT_TICK) (_ledger_read)
 tick_end() {
-  local code=$1 spent rem=- line why
+  local code=$1 spent rem=- line why lock
   spent=$(_tick_spent)
   if [ "$TICK_CFG" = 1 ]; then limits_check; rem=$LIMITS_REMAINING; fi
   line="TICK $code phase=$TICK_PHASE picked=$TICK_KEY step=$TICK_STEP outcome=$TICK_OUTCOME spent=$spent remaining=$rem foreign=$FOREIGN"
@@ -260,6 +261,12 @@ tick_end() {
     _log_line "$line"
   fi
   attn_end "$code"
+  # the board as this tick leaves it (step.sh board_build), for a tick that held the project's lock. After the lock is
+  # gone: the board's strip reads it, and would show a running tick until the next one
+  if [ -n "$LOCK_DIR" ] && board_on; then
+    lock=$LOCK_DIR; LOCK_DIR=""; rm -rf "$lock"
+    board_build
+  fi
   exit "$code"
 }
 
