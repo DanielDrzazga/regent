@@ -7,6 +7,7 @@
 
 set -u
 unset $(compgen -e | grep -E '^(EVAL_)?REGENT_')   # the caller's Regent environment never reaches a test
+export REGENT_DASHBOARD=0   # no board builds in the background of a test (step.sh board_build)
 HERE=$(cd "$(dirname "$0")" && pwd)
 AP="$HERE/../autopilot.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/autopilot-notify-test.XXXXXX")

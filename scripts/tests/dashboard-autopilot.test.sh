@@ -7,6 +7,7 @@
 
 set -u
 unset $(compgen -e | grep -E '^(EVAL_)?REGENT_')   # the caller's Regent environment never reaches a test
+export REGENT_DASHBOARD=0   # no board builds in the background of a test (step.sh board_build)
 export REGENT_PRICING_FETCH=0 TZ=UTC
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 HERE=$(cd "$(dirname "$0")" && pwd)
