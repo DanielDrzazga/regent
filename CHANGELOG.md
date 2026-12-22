@@ -5,6 +5,24 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.4.0] - 2026-12-22
+
+### Added
+
+- **Autopilot `limits.weekly_expire = off | fit | step`** (default `off`), with `limits.weekly_expire_minutes` (120) and
+  `limits.weekly_expire_stop` (99): spends the weekly allowance that would be lost at its reset. In the last minutes
+  before `seven_day.resets_at`, on a snapshot at most 300 s old, `fit` prices a step at its estimate × 1.0; `step` also
+  stops at `weekly_expire_stop` instead of `weekly_stop` (window phase, `tick` only, as many steps as fit). The five-hour
+  stop and every budget hold. The `PICK` line, the morning report, `shadow-report`, `limits`, `status` and the board show
+  it; `doctor` warns when `schedule.window` never overlaps those minutes
+  ([docs/autopilot.md](docs/autopilot.md#the-expiring-weekly-window),
+  [#5](https://github.com/DanielDrzazga/regent/issues/5)).
+
+### Fixed
+
+- `status` and the board said "Limits" at the five-hour stop while `limits.expire = step` still let a tick run its extra
+  step; both now show what a tick would do.
+
 ## [2.3.2] - 2026-12-20
 
 ### Fixed

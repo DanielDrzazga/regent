@@ -415,7 +415,7 @@ chore_pick() {
     PICK_EST=$est; PICK_SIZE=M; PICK_TYPE=-; PICK_AUTONOMY=$CFG_AUTONOMY; PICK_TASKS=""; PICK_NEW=0
     PICK_CLASS=2; PICK_PRIO=99; PICK_CREATED=-
     _expire_pick "$est"
-    echo "PICK $key $ch est=$est remaining=$LIMITS_REMAINING size=M (idle chore)${PICK_EXPIRE:+ expire=$PICK_EXPIRE}$(_route_pick "$ch" M)"
+    echo "PICK $key $ch est=$est remaining=$LIMITS_REMAINING size=M (idle chore)${PICK_EXPIRE:+ expire=$PICK_EXPIRE}${PICK_WEEKLY:+ weekly_expire=$PICK_WEEKLY}$(_route_pick "$ch" M)"
     shadow_on && printf '%s\n' "$now" > "$d/chore.$ch"
     return 0
   done

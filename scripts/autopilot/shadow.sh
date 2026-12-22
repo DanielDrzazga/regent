@@ -35,7 +35,7 @@
 #   shadow_log <line…>           appends lines to shadow.log with the epoch, the date and the window
 #   shadow_report [--since YYYY-MM-DD]   the `autopilot.sh shadow-report` text; per window
 #                                `expiring: <n> picks (fit <a>, step <b>)` when limits.expire is on or one of its PICK
-#                                lines carries expire=; it ends with `Not simulated: <the park rules that are on>, the
+#                                lines carries expire=, `expiring week: …` the same for weekly_expire; it ends with `Not simulated: <the park rules that are on>, the
 #                                write profiles — …`: shadow has no session, no diff to judge
 #   shadow_reset                 removes the project's shadow directory
 #   estimates_report             the `autopilot.sh estimates` text: per command, size and model (the PICK line's
@@ -157,7 +157,8 @@ shadow_report() {
   # the ledger first (the budgets' rolling sums), then the log, one block per window in order of appearance
   { [ -f "$d/ledger.tsv" ] && awk -F '\t' '{ print "L\t" $1 "\t" $5 }' "$d/ledger.tsv"
     awk -F '\t' -v s="$since" '{ w = $3; sub(/^outside /, "", w) } s == "" || substr(w, 1, 10) >= s { print "G\t" $0 }' "$log"; } \
-  | LC_ALL=C awk -F '\t' -v b5="$B5" -v b7="$B7" -v xon="$( [ "${CFG_LIMITS_EXPIRE:-off}" = off ] || echo 1)" '
+  | LC_ALL=C awk -F '\t' -v b5="$B5" -v b7="$B7" -v xon="$( [ "${CFG_LIMITS_EXPIRE:-off}" = off ] || echo 1)" \
+      -v won="$( [ "${CFG_LIMITS_WEEKLY_EXPIRE:-off}" = off ] || echo 1)" '
     function sum_in(from, to,    i, s) { s = 0; for (i = 1; i <= nl; i++) if (le[i] > from && le[i] <= to) s += lc[i]; return s }
     function fmt(w,    out, i, k, br) {
       out = sprintf("%s  ticks %d · steps %d", w, ticks[w], steps[w])
@@ -168,6 +169,7 @@ shadow_report() {
       br = ""; for (k in bc) { split(k, p, SUBSEP); if (p[1] == w) br = br (br == "" ? "" : ", ") p[2] " " bc[k] }
       out = out sprintf("  blocked by limits: %d%s", blocked[w], (br == "" ? "" : " (" br ")"))
       if (xon || xn[w]) out = out sprintf("\n  expiring: %d picks (fit %d, step %d)", xn[w], xf[w], xs[w])
+      if (won || yn[w]) out = out sprintf("\n  expiring week: %d picks (fit %d, step %d)", yn[w], yf[w], yn[w] - yf[w])
       return out
     }
     $1 == "L" { nl++; le[nl] = $2; lc[nl] = $3; next }
@@ -183,6 +185,8 @@ shadow_report() {
         if (f[3] == "spec-review") { dr[w]++; D++; drk[w] = drk[w] (drk[w] == "" ? "" : ", ") f[2] }
         # the expiring window (limits.expire): the pick line ends expire=fit | expire=step
         for (i = 5; i <= nf; i++) if (f[i] == "expire=fit" || f[i] == "expire=step") { xn[w]++; if (f[i] == "expire=fit") xf[w]++; else xs[w]++ }
+        # the expiring weekly window (limits.weekly_expire): weekly_expire=fit | weekly_expire=step
+        for (i = 5; i <= nf; i++) if (f[i] == "weekly_expire=fit" || f[i] == "weekly_expire=step") { yn[w]++; if (f[i] == "weekly_expire=fit") yf[w]++ }
         p5 = sum_in(e - 18000, e); if (p5 > peak[w]) peak[w] = p5
         wk[w] = sum_in(e - 604800, e)
       }

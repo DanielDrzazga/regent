@@ -762,5 +762,107 @@ expect_has 'INFO limits: $15.00 may be spent (expiring window: resets 23:20, fac
 expect_nofile "$H/expire.used"
 conf
 
+# --- the expiring weekly window (limits.weekly_expire) -----------------------------------------------------
+# wstate <sd used> [<snapshot age>] [<seconds to the weekly reset>] [<fh used>]: the five-hour reset 3 h ahead
+wstate() { reset_state; snapshot $(( NOW - ${2:-100} )) "${4:-10}" $(( NOW + 10800 )) "$1" $(( NOW + ${3:-3600} )); }
+WCHK='limits_check; echo "$LIMITS_REMAINING $LIMITS_REASON fit=$LIMITS_FIT weekly=${LIMITS_WEEKLY:--}"'
+WTICK='REGENT_AUTOPILOT_EXPIRE=1 REGENT_AUTOPILOT_TICK=100-1 '"$WCHK"
+
+name="config: limits.weekly_expire off | fit | step, _minutes 1–360, _stop a percentage; the defaults"
+conf
+lim "$NOW" window 'echo "$CFG_LIMITS_WEEKLY_EXPIRE $CFG_LIMITS_WEEKLY_EXPIRE_MINUTES $CFG_LIMITS_WEEKLY_EXPIRE_STOP"'; expect_eq "off 120 99"
+conf "limits.weekly_expire = step" "limits.weekly_expire_minutes = 360" "limits.weekly_expire_stop = 97"
+lim "$NOW" window 'echo "$CFG_LIMITS_WEEKLY_EXPIRE $CFG_LIMITS_WEEKLY_EXPIRE_MINUTES $CFG_LIMITS_WEEKLY_EXPIRE_STOP"'; expect_eq "step 360 97"
+for v in "limits.weekly_expire = on" "limits.weekly_expire_minutes = 361" "limits.weekly_expire_minutes = 0" "limits.weekly_expire_stop = 101"; do
+  conf "$v"; lim "$NOW" window 'true'; expect_code 2
+done
+name="weekly: off → the weekly stop as before, no factor"
+conf "limits.weekly_stop = 95"
+wstate 96; lim "$NOW" window "$WTICK"; expect_eq "0.00 weekly fit=1.3 weekly=-"
+wstate 50; lim "$NOW" window "$WTICK"; expect_eq "15.00 ok fit=1.3 weekly=-"
+
+conf "limits.weekly_stop = 95" "limits.weekly_expire = step"
+name="weekly step: 96 % (stop 95), the reset in 60 min, a fresh snapshot → open; below the stop → fit"
+wstate 96; lim "$NOW" window "$WTICK"; expect_eq "15.00 ok fit=1.0 weekly=step"
+wstate 50; lim "$NOW" window "$WTICK"; expect_eq "15.00 ok fit=1.0 weekly=fit"
+name="weekly step: exactly limits.weekly_expire_minutes before → open; a minute more, 3 h → the stop"
+wstate 96 100 7200; lim "$NOW" window "$WTICK"; expect_eq "15.00 ok fit=1.0 weekly=step"
+wstate 96 100 7260; lim "$NOW" window "$WTICK"; expect_eq "0.00 weekly fit=1.3 weekly=-"
+wstate 96 100 10800; lim "$NOW" window "$WTICK"; expect_eq "0.00 weekly fit=1.3 weekly=-"
+name="weekly step: a 10 min old snapshot → the stop (fail closed)"
+wstate 96 600; lim "$NOW" window "$WTICK"; expect_eq "0.00 weekly fit=1.3 weekly=-"
+name="weekly step: 98.9 % → open; 99 % → stop at limits.weekly_expire_stop"
+wstate 98.9; lim "$NOW" window "$WTICK"; expect_eq "15.00 ok fit=1.0 weekly=step"
+wstate 99; lim "$NOW" window "$WTICK"; expect_eq "0.00 weekly fit=1.3 weekly=-"
+name="weekly step: by hand (no REGENT_AUTOPILOT_EXPIRE) and outside the window phase → the stop"
+wstate 96; lim "$NOW" window "$WCHK"; expect_eq "0.00 weekly fit=1.3 weekly=-"
+lim "$NOW" outside "$WTICK"; expect_eq "0.00 weekly fit=1.3 weekly=-"
+name="weekly step: limit-until, the five-hour stop and a spent budget still block"
+wstate 96; echo $((NOW + 600)) > "$H/limit-until"; lim "$NOW" window "$WTICK"; expect_eq "0.00 limit-hit fit=1.3 weekly=-"
+wstate 96 100 3600 90; lim "$NOW" window "$WTICK"; expect_eq "0.00 five-hour fit=1.3 weekly=-"
+wstate 96; ledger $((NOW - 60)) 15; lim "$NOW" window "$WTICK"; expect_eq "0.00 budget-5h fit=1.3 weekly=-"
+name="weekly step: a weekly_expire_stop below weekly_stop never lowers the stop"
+conf "limits.weekly_stop = 95" "limits.weekly_expire = step" "limits.weekly_expire_stop = 60"
+wstate 70; lim "$NOW" window "$WTICK"; expect_eq "15.00 ok fit=1.0 weekly=fit"
+name="weekly fit: the factor below the stop, no step past it"
+conf "limits.weekly_stop = 95" "limits.weekly_expire = fit"
+wstate 50; lim "$NOW" window "$WTICK"; expect_eq "15.00 ok fit=1.0 weekly=fit"
+wstate 96; lim "$NOW" window "$WTICK"; expect_eq "0.00 weekly fit=1.3 weekly=-"
+name="both windows expiring at step: past both stops; limits.expire alone stays closed at the weekly stop"
+conf "limits.weekly_stop = 95" "limits.weekly_expire = step" "limits.expire = step"
+reset_state; snapshot $((NOW - 100)) 90 $((NOW + 1200)) 96 $((NOW + 3600))
+lim "$NOW" window "$WTICK"'; echo "$LIMITS_EXPIRE"'; expect_eq "15.00 ok fit=1.0 weekly=step
+step"
+conf "limits.weekly_stop = 95" "limits.expire = step"
+lim "$NOW" window "$WTICK"; expect_eq "0.00 five-hour fit=1.3 weekly=-"
+
+name="weekly probe: a 400 s old snapshot is refreshed near the weekly reset only, and only with the key on"
+conf "limits.weekly_expire = step"
+{ event allowed '{"five_hour":{"utilization":0.1,"resetsAt":'"$((NOW + 10800))"'},"seven_day":{"utilization":0.9,"resetsAt":'"$((NOW + 3600))"'}}'
+  result 0.0006 probe-sess; } > "$T/probe.jsonl"
+wstate 90 400; cp "$T/probe.jsonl" "$T/stream.jsonl"
+lim "$NOW" window "limits_probe; $WTICK"
+expect_has "INFO probe: snapshot refreshed"; expect_has "ok fit=1.0 weekly=step"
+wstate 90 400 10800; lim "$NOW" window 'limits_probe'; expect_nofile "$T/claude.calls"
+conf; wstate 90 400; lim "$NOW" window 'limits_probe'; expect_nofile "$T/claude.calls"
+
+name="limits: the weekly expire line only with the key on"
+wstate 96; run "$NOW" limits; expect_not "weekly expire"
+conf "limits.weekly_expire = step"
+run "$NOW" limits
+expect_has "weekly expire: step — the weekly window resets in 60 min (expiring: the last 120 min, factor 1.0, a tick in the window stops at 99%)"
+expect_has 'remaining: $0.00 (reason: weekly'
+name="status: what a tick would do — open in the window, not outside it"
+run "$NOW" status; expect_code 0
+expect_has "expiring weekly window open until 2026-11-17 00:00 (limits.weekly_expire = step, weekly stop 99%)"
+expect_has "limits: ok"; expect_not "state: Limits"
+conf "limits.weekly_expire = step" "schedule.window = 01:00-07:00"
+run "$NOW" status; expect_not "expiring weekly window"; expect_has "limits: weekly"
+name="tick: the INFO limits line names the expiring weekly window"
+conf "limits.weekly_expire = step"
+wstate 96; run "$NOW" tick; expect_code 10
+expect_has 'INFO limits: $15.00 may be spent (expiring weekly window: resets 00:00, factor 1.0, past limits.weekly_stop up to 99%)'
+
+name="doctor: the setting, and a WARN when schedule.window never overlaps the minutes before the reset"
+D="never overlaps the last 120 min before the weekly reset"
+wstate 50; run "$NOW" doctor
+expect_has "OK limits.weekly_expire: step — the last 120 min before the weekly reset, a tick in the window stops at 99% instead of 80%"
+expect_not "$D"
+wstate 50 100 $((23 * 3600)); run "$NOW" doctor; expect_has "$D (2026-11-17 22:00) — it never opens"
+name="doctor: a reset that passed counts a week on; a day outside schedule.days"
+wstate 50 100 -3600; run "$NOW" doctor; expect_has "$D (2026-11-23 22:00)"
+conf "limits.weekly_expire = step" "schedule.days = tue"
+wstate 50; run "$NOW" doctor; expect_has "$D"
+name="doctor: outside = reduced — fit still applies there, step warns"
+conf "limits.weekly_expire = fit" "schedule.outside = reduced"
+wstate 50 100 $((23 * 3600)); run "$NOW" doctor; expect_has "OK limits.weekly_expire: fit"; expect_not "$D"
+conf "limits.weekly_expire = step" "schedule.outside = reduced"
+run "$NOW" doctor; expect_has "no step passes limits.weekly_stop"
+name="doctor: a stop of 100, a stop not above weekly_stop, no snapshot, off"
+conf "limits.weekly_expire = step" "limits.weekly_expire_stop = 100"; run "$NOW" doctor; expect_has "limits.weekly_expire_stop = 100 can block"
+conf "limits.weekly_expire = step" "limits.weekly_expire_stop = 80"; run "$NOW" doctor; expect_has "is not above limits.weekly_stop = 80"
+reset_state; run "$NOW" doctor; expect_has "the weekly reset is unknown"
+conf; run "$NOW" doctor; expect_not "weekly_expire"
+
 echo "autopilot-limits.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -30,7 +30,7 @@
 #   select_next                  select_queue, then the first candidate whose estimate × the fit factor (LIMITS_FIT:
 #                                1.3, 1.0 in the expiring window — limits.sh) fits the remaining USD: prints `PICK
 #                                <key> <step> est=<usd> remaining=<usd> [tasks=<n>] size=<S|M|L> type=<type>
-#                                autonomy=<spec|mr> max_size=<S|M|L>[ expire=<fit|step>][ model=<m>][ effort=<e>]` (the
+#                                autonomy=<spec|mr> max_size=<S|M|L>[ expire=<fit|step>][ weekly_expire=<fit|step>][ model=<m>][ effort=<e>]` (the
 #                                session's route, _route_pick: each field only when set) or `SKIP <key> <reason>` per
 #                                candidate (`… est=<usd> × <factor> > remaining=<usd>`); sets PICK_KEY PICK_CHANGE
 #                                PICK_STEP PICK_TASKS PICK_NEW PICK_TITLE PICK_LABELS PICK_EST PICK_SIZE PICK_TYPE
@@ -312,7 +312,8 @@ _cycle_estimate() {
 _fits() { LC_ALL=C awk -v e="$1" -v r="$2" -v f="${LIMITS_FIT:-1.3}" 'BEGIN { exit !(e * f <= r + 0.000001) }'; }
 # _expire_pick <est>: PICK_EXPIRE — LIMITS_EXPIRE (fit | step: the expiring window, limits.sh) for a pick that costs
 # something, empty otherwise (a free step needs no window, nor the step allowance); its PICK line ends ` expire=<it>`
-_expire_pick() { PICK_EXPIRE=""; if [ -n "${LIMITS_EXPIRE:-}" ] && ! _ge 0 "$1"; then PICK_EXPIRE=$LIMITS_EXPIRE; fi; }
+# PICK_WEEKLY — the same from LIMITS_WEEKLY (the expiring weekly window): ` weekly_expire=<fit|step>`
+_expire_pick() { PICK_EXPIRE=""; PICK_WEEKLY=""; if ! _ge 0 "$1"; then PICK_EXPIRE=${LIMITS_EXPIRE:-}; PICK_WEEKLY=${LIMITS_WEEKLY:-}; fi; }
 # _route_pick <step> <size>: the PICK line's end ` model=<m>` / ` effort=<e>` — the route (step.sh route_for) of a
 # session step, each field only when the route sets it (a line without it: the default); nothing for the runner's
 # steps, a sync without its session (conflicts = park) and triage (triage.model)
@@ -634,7 +635,7 @@ select_next() {
   local cls prio created key labels title change native step est whole size per open mrs="" week rc approved ty auto arch=""
   PICK_KEY=""; PICK_CHANGE=""; PICK_STEP=""; PICK_TASKS=""; PICK_NEW=0; PICK_TITLE=""; PICK_LABELS=""; SELECT_BUDGET=0
   PICK_EST=""; PICK_SIZE=""; PICK_TYPE=""; PICK_AUTONOMY=""
-  PICK_CLASS=""; PICK_PRIO=""; PICK_CREATED=""; PICK_EXPIRE=""; PICK_SAFETY=0
+  PICK_CLASS=""; PICK_PRIO=""; PICK_CREATED=""; PICK_EXPIRE=""; PICK_WEEKLY=""; PICK_SAFETY=0
   select_queue; rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
   set -- $(_ledger_sums)
@@ -720,7 +721,7 @@ select_next() {
     PICK_EST=$est; PICK_SIZE=$size; PICK_TYPE=$ty; PICK_AUTONOMY=$auto
     PICK_CLASS=$cls; PICK_PRIO=$prio; PICK_CREATED=$created
     _expire_pick "$est"
-    echo "PICK $key $step est=$est remaining=$LIMITS_REMAINING${PICK_TASKS:+ tasks=$PICK_TASKS} size=$size type=$ty autonomy=$auto max_size=$(issue_max_size "$ty")${PICK_EXPIRE:+ expire=$PICK_EXPIRE}$(_route_pick "$step" "$size")"
+    echo "PICK $key $step est=$est remaining=$LIMITS_REMAINING${PICK_TASKS:+ tasks=$PICK_TASKS} size=$size type=$ty autonomy=$auto max_size=$(issue_max_size "$ty")${PICK_EXPIRE:+ expire=$PICK_EXPIRE}${PICK_WEEKLY:+ weekly_expire=$PICK_WEEKLY}$(_route_pick "$step" "$size")"
     return 0
   done 3< "$QUEUE"
   [ -n "$arch" ] || { arch=1; _archive_pick && return 0; }
@@ -779,7 +780,7 @@ _triage_leftover() {
     PICK_EST=$CFG_TRIAGE_BUDGET_USD; PICK_SIZE=M; PICK_TYPE=$ty; PICK_AUTONOMY=$auto; PICK_TASKS=""; PICK_NEW=0
     PICK_CLASS=2; PICK_PRIO=$prio; PICK_CREATED=$created
     _expire_pick "$PICK_EST"
-    echo "PICK $key triage est=$PICK_EST remaining=$LIMITS_REMAINING size=M type=$ty autonomy=$auto max_size=$(issue_max_size "$ty")${PICK_EXPIRE:+ expire=$PICK_EXPIRE}"
+    echo "PICK $key triage est=$PICK_EST remaining=$LIMITS_REMAINING size=M type=$ty autonomy=$auto max_size=$(issue_max_size "$ty")${PICK_EXPIRE:+ expire=$PICK_EXPIRE}${PICK_WEEKLY:+ weekly_expire=$PICK_WEEKLY}"
     return 0
   done 3< "$QUEUE"
   return 1
@@ -921,7 +922,7 @@ _archive_pick() {
     [ -e "$(project_dir)/wt/_archive-$c/.git" ] && PICK_CLASS=0
     [ -n "$PICK_CREATED" ] || PICK_CREATED=-
     _expire_pick "$est"
-    echo "PICK $c archive est=$est remaining=$LIMITS_REMAINING size=$size${PICK_EXPIRE:+ expire=$PICK_EXPIRE}$(_route_pick archive "$size")"
+    echo "PICK $c archive est=$est remaining=$LIMITS_REMAINING size=$size${PICK_EXPIRE:+ expire=$PICK_EXPIRE}${PICK_WEEKLY:+ weekly_expire=$PICK_WEEKLY}$(_route_pick archive "$size")"
     return 0
   done
   return 1

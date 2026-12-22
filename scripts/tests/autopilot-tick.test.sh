@@ -1370,6 +1370,48 @@ expect_code 12
 expect_has "INFO limits: five-hour — no session"
 expect_eq "$(calls)" 0
 
+# ================================================================== the expiring weekly window (limits.weekly_expire)
+# wsnap <seven_day used>: a fresh snapshot, the weekly reset 60 min ahead
+wsnap() {
+  printf '{"written":%s,"five_hour":{"used_percentage":10,"resets_at":%s},"seven_day":{"used_percentage":%s,"resets_at":%s}}\n' \
+    "$((NOW - 60))" "$((NOW + 10800))" "$1" "$((NOW + 3600))" > "$S/limits.json"
+}
+name="weekly step at 96 %: a step per tick while below weekly_expire_stop, no marker"
+fresh github "limits.weekly_stop = 95" "limits.weekly_expire = step"
+issue 2 alice regent,regent-working 2026-11-10T10:00:00Z "In flight"
+inflight 2-in-flight Approved 0 2
+wsnap 96
+tick
+expect_code 0
+expect_has "PICK 2 apply est=3.00 remaining=100.00 size=M type=feature autonomy=spec max_size=M weekly_expire=step"
+expect_has "OUTCOME advanced apply"
+wsnap 98
+tick
+expect_code 0
+expect_has "PICK 2 verify"
+expect_has "weekly_expire=step"
+expect_eq "$(calls)" 2
+[ -e "$H/expire.used" ] && bad "the weekly window wrote the five-hour marker" || ok
+
+name="weekly step at 99 % → exit 12, no session"
+fresh github "limits.weekly_stop = 95" "limits.weekly_expire = step"
+issue 2 alice regent,regent-working 2026-11-10T10:00:00Z "In flight"
+inflight 2-in-flight Approved 0 2
+wsnap 99
+tick
+expect_code 12
+expect_has "INFO limits: weekly"
+expect_eq "$(calls)" 0
+
+name="weekly step by hand: autopilot.sh step stops at limits.weekly_stop"
+wsnap 96
+out=$(cd "$P" && env PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_LIMITS_FILE="$S/limits.json" \
+  REGENT_AUTOPILOT_ENV="$T/none.env" REGENT_AUTOPILOT_NOW="$NOW" REGENT_AUTOPILOT_EXPIRE=1 REGENT_AUTOPILOT_TICK="$NOW-1" \
+  REGENT_TRACKER_TOKEN=tok-SECRET FAKE_STATE="$STATE" FAKE_LOG="$LOG" "$BASH" "$AP" step 2 2-in-flight 2>&1); code=$?
+expect_code 12
+expect_has "INFO limits: weekly — no session"
+expect_eq "$(calls)" 0
+
 # ================================================================== model routing (E15)
 name="routing: an S pick → PICK … model=sonnet; select_run passes --size S (the session runs on model.S, not model.M)"
 fresh github "model.S = sonnet" "model.M = haiku"

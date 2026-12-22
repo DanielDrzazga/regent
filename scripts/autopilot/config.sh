@@ -47,7 +47,7 @@ CONFIG_FILE=$SD/autopilot.conf
 AUTOPILOT_ENV_FILE=${REGENT_AUTOPILOT_ENV:-${HOME:-/tmp}/.config/regent/autopilot.env}
 
 # key|type|default — the defaults are the values of templates/autopilot.conf.template (a test keeps them equal).
-# Types: bool · enum:<a,b,…> · str · nonempty · pct (1–100) · int (≥ 0) · posint (≥ 1) · minutes (1–120) · usd · window · days ·
+# Types: bool · enum:<a,b,…> · str · nonempty · pct (1–100) · int (≥ 0) · posint (≥ 1) · minutes:<max> (1–max) · usd · window · days ·
 # globs (a non-empty comma list of path globs relative to the worktree — scripts/autopilot/paths.sh) · paths (a comma
 # list, may be empty, of Read/Edit rule paths: ~/…, /absolute, or relative to the worktree) · hosts (a comma list, may
 # be empty, of host names, *.domain, host:port) · url (no spaces, no password in it) · types (a non-empty comma list
@@ -90,7 +90,10 @@ limits.five_hour_stop_outside|pct|40
 limits.weekly_stop|pct|80
 limits.snapshot_max_age|posint|900
 limits.expire|enum:off,fit,step|off
-limits.expire_minutes|minutes|30
+limits.expire_minutes|minutes:120|30
+limits.weekly_expire|enum:off,fit,step|off
+limits.weekly_expire_minutes|minutes:360|120
+limits.weekly_expire_stop|pct|99
 budget.five_hour_usd|usd|15
 budget.weekly_usd|usd|150
 budget.per_task_usd|usd|25
@@ -225,7 +228,7 @@ function check(k, v,    t, n, i, a, ok, s) {
   if (t == "url" && v ~ /:\/\/[^\/@]*:[^\/@]*@/) return "holds a password — keep the credential in a credential helper, not in the config"
   if (t == "pct" &&(v !~ /^[0-9]+$/ || v + 0 < 1 || v + 0 > 100)) return "'\''" v "'\'' is not a percentage 1-100"
   if (t == "posint" && (v !~ /^[0-9]+$/ || v + 0 < 1)) return "'\''" v "'\'' is not a whole number >= 1"
-  if (t == "minutes" && (v !~ /^[0-9]+$/ || v + 0 < 1 || v + 0 > 120)) return "'\''" v "'\'' is not a whole number 1-120"
+  if (t ~ /^minutes:/ && (v !~ /^[0-9]+$/ || v + 0 < 1 || v + 0 > substr(t, 9) + 0)) return "'\''" v "'\'' is not a whole number 1-" substr(t, 9)
   if (t == "usd" && v !~ /^[0-9]+(\.[0-9]+)?$/) return "'\''" v "'\'' is not an amount in USD"
   if (t == "window" && !(length(v) == 11 && substr(v, 6, 1) == "-" && hhmm(substr(v, 1, 5)) && hhmm(substr(v, 7, 5))))
     return "'\''" v "'\'' is not HH:MM-HH:MM"

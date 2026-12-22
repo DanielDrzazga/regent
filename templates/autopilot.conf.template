@@ -56,6 +56,12 @@ limits.expire = off                     # off | fit | step — the last minutes 
                                         # × 1.0 instead of × 1.3; step = also one step per reset past five_hour_stop
                                         # (window phase, tick only); no budget below is ever passed
 limits.expire_minutes = 30              # the minutes before five_hour.resets_at that count as expiring (1–120)
+limits.weekly_expire = off              # off | fit | step — the same before the weekly reset: fit = estimate × 1.0; step =
+                                        # also weekly_expire_stop instead of weekly_stop, for as many steps as fit
+                                        # (window phase, tick only)
+limits.weekly_expire_minutes = 120      # the minutes before seven_day.resets_at that count as expiring (1–360)
+limits.weekly_expire_stop = 99          # % of the weekly limit used at which step stops there (1–100; at 100 your own
+                                        # sessions are blocked until the reset too)
 budget.five_hour_usd = 15               # ledger ceiling per rolling 5 h, API-equivalent USD (every project's spend)
 budget.weekly_usd = 150                 # ledger ceiling per rolling 7 days; REGENT_BUDGET_FIVE_HOUR_USD /
                                         # REGENT_BUDGET_WEEKLY_USD in the env file replace both for every project
