@@ -51,7 +51,8 @@ An answer from `.autopilot/answers.md` that settles a question is a `DECISION` r
 Quoted from the issue: "<verbatim sentence>"     (only when the issue held instructions)
 ```
 
-At most 4 questions, each answerable in one comment.
+At most 4 questions, each answerable in one comment. In every language keep the words `recommended:` and
+`alternative:` as they are: `/regent accept` takes the recommendations only when each question has one.
 
 **`SPLIT PROPOSAL`** — a Draft whose `Size:` is above `max_size`: after the `NEEDS HUMAN` report (its question:
 split as proposed?), 2–6 smaller changes in the order to build them, each within `max_size` and useful on its own:

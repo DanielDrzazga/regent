@@ -284,7 +284,7 @@ report_build() {
       f=$(_wt_report "$key"); q=$(_questions "$f")
       waiting=$((waiting + 1))
       if [ "$q" -gt 0 ]; then l="$q question$([ "$q" = 1 ] || echo s)"; else l="see the last comment on the issue"; fi
-      sec_needs="$sec_needs- $(_issue_md "$key" "$title") — needs a person: $l; answer in a comment, then remove \`$L_NEEDS\`
+      sec_needs="$sec_needs- $(_issue_md "$key" "$title") — needs a person: $l; answer in a comment$([ "$CFG_RESUME" = reply ] && _nh_asks "$f" >/dev/null || printf ', then remove `%s`' "$L_NEEDS")
 "
     elif _has "$labels" "$L_SPEC" && ! _has "$labels" "$L_APPROVED"; then
       waiting=$((waiting + 1)); url=$(_mr_url "$key" draft)

@@ -391,6 +391,8 @@ cmd_tick() {
   fi
   export AUTOPILOT_PHASE=$phase
   echo "INFO gate passed (phase=$AUTOPILOT_PHASE)"
+  # resume = reply: a person's answer puts a parked issue back in the queue (commands.sh)
+  if [ "$part" != run ]; then resume_run || tick_end 2; fi
   if shadow_on; then echo "INFO probe skipped (shadow mode): the snapshot as it is"
   elif [ "$part" != run ]; then limits_probe; fi
   limits_check

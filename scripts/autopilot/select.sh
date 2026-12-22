@@ -394,32 +394,108 @@ EOF
 }
 
 # --- answers to a NEEDS HUMAN --------------------------------------------------------------------------------
+# NH_AWK: awk functions over the comments TSV (author, created, escaped body), shared by _answers, /regent accept and
+# resume = reply (commands.sh). Environment: NH_ALLOW allowed_authors (lower case, no blanks), NH_ANY 1 when an empty
+# list admits everyone (Trello), NH_ME the token's own login ("" = not asked).
+#   nh_allowed(author)  nh_trusted(author)   a question counts only from the runner's login or an allowed author: on a
+#                       public tracker anyone can write a comment that looks like one
+#   nh_read(text)       1 when the text parks with a question: a "## NEEDS HUMAN" section with numbered items, and no
+#                       park that a reply does not settle (a write outside the profile, a park rule, a split). Sets
+#                       NH_TEXT (the items), NH_N (their number), NH_BAD (the first without a "recommended:", 0 none)
+# shellcheck disable=SC2016
+NH_AWK='
+  function nh_unesc(s,   o, i, c, n) {
+    o = ""; n = length(s)
+    for (i = 1; i <= n; i++) {
+      c = substr(s, i, 1)
+      if (c == "\\" && i < n) { i++; c = substr(s, i, 1); o = o (c == "n" ? "\n" : (c == "t" ? "\t" : c)) }
+      else o = o c
+    }
+    return o
+  }
+  function nh_allowed(a) {
+    if (ENVIRON["NH_ALLOW"] == "") return ENVIRON["NH_ANY"] == 1
+    return index("," ENVIRON["NH_ALLOW"] ",", "," tolower(a) ",") > 0
+  }
+  function nh_trusted(a) {
+    return (ENVIRON["NH_ME"] != "" && tolower(a) == tolower(ENVIRON["NH_ME"])) || (ENVIRON["NH_ALLOW"] != "" && nh_allowed(a))
+  }
+  function nh_park(b) { return b ~ /^(\*\*Regent autopilot needs you\*\*|Regent autopilot: needs a person)/ }
+  function nh_own(b) { return b ~ /^(\*\*)?Regent autopilot/ || b ~ /^[a-z-]+ (done|did not advance) · / }
+  function nh_command(b) { return b ~ /^[ \t]*\/regent [a-z-]+[ \t]*(\\r)?(\\n|$)/ }
+  function nh_accept(b) { return b ~ /^[ \t]*\/regent accept[ \t]*(\\r)?(\\n|$)/ }
+  function nh_read(text,   l, n, i, on, blank, rec) {
+    NH_TEXT = ""; NH_N = 0; NH_BAD = 0
+    if (text ~ /changed files outside what the step may write/ || text ~ /stopped by a park rule/ || text ~ /(^|\n)#+[ \t]*SPLIT PROPOSAL/) return 0
+    n = split(text, l, "\n"); rec = 1
+    for (i = 1; i <= n; i++) {
+      sub(/\r$/, "", l[i])
+      if (!on) { if (l[i] ~ /^#+[ \t]*NEEDS HUMAN/) on = 1; continue }
+      if (l[i] ~ /^[ \t]*$/) { blank = 1; continue }
+      if (l[i] ~ /^ ? ? ?[0-9]+[.)][ \t]/) {
+        if (!rec && !NH_BAD) NH_BAD = NH_N
+        NH_N++; rec = 0
+      } else if (l[i] ~ /^#/ || !NH_N || (blank && l[i] !~ /^[ \t]/)) {
+        if (NH_N) break
+        continue
+      }
+      blank = 0
+      if (tolower(l[i]) ~ /recommended\**:/) rec = 1
+      NH_TEXT = NH_TEXT l[i] "\n"
+    }
+    if (!rec && !NH_BAD) NH_BAD = NH_N
+    return NH_N > 0
+  }
+'
+# _nh_env [login]: exports NH_* for a program with NH_AWK
+_nh_env() {
+  NH_ALLOW=$(_lower "$CFG_ALLOWED_AUTHORS" | tr -d ' '); NH_ME=${1:-}; NH_ANY=0
+  [ "$CFG_TRACKER" != trello ] || NH_ANY=1
+  export NH_ALLOW NH_ME NH_ANY
+}
+
+# _nh_asks <report>: 0 when the report parks with a question a reply can settle; prints its count and the first item
+# without a recommendation (0 = none), blank-separated
+_nh_asks() {
+  [ -f "${1:-}" ] || return 1
+  awk "$NH_AWK"' { t = t $0 "\n" } END { if (!nh_read(t)) exit 1; print NH_N, NH_BAD }' "$1"
+}
+
+# _how_to_answer: what a person does with the park just prepared (ATTN_ASKS: _nh_asks' line, "" = no question)
+_how_to_answer() {
+  if [ -n "$ATTN_ASKS" ] && [ "$CFG_RESUME" = reply ]; then printf 'answer in one comment below: the next tick goes on with it'
+  else printf 'answer in a comment below, then remove the `%s` label' "$L_NEEDS"; fi
+  case "$ATTN_ASKS" in *" 0") [ "$CFG_COMMANDS" != on ] || printf ' (or comment `/regent accept` to take every recommendation)' ;; esac
+}
+
 # _answers <key>: comments newer than the last needs-human comment (and than the answers already taken), not the
-# runner's own → $WT/.autopilot/answers.md
+# runner's own → $WT/.autopilot/answers.md. A valid /regent accept of an allowed author is an answer too: the questions
+# with their recommendations, accepted. resume = reply: only comments of allowed authors (no person removes the label)
 _answers() {
-  local key=$1 comments seen out
+  local key=$1 comments seen out me=""
   NEXT_ANSWERS=0
   _print_on || ap_write "answers into $WT/.autopilot" || return 1
   comments=$(trk comments "$key" "$EPOCH_ISO") || return 1
   seen=$(cat "$WT/.autopilot/answers.seen" 2>/dev/null)
-  out=$(printf '%s\n' "$comments" | awk -F '\t' -v seen="$seen" '
-    function unesc(s,   o, i, c, n) {
-      o = ""; n = length(s)
-      for (i = 1; i <= n; i++) {
-        c = substr(s, i, 1)
-        if (c == "\\" && i < n) { i++; c = substr(s, i, 1); o = o (c == "n" ? "\n" : (c == "t" ? "\t" : c)) }
-        else o = o c
-      }
-      return o
-    }
-    NF >= 3 { n++; a[n] = $1; t[n] = $2; b[n] = $3; if ($3 ~ /^(\*\*Regent autopilot needs you\*\*|Regent autopilot: needs a person)/) last = n }
+  # the token's login, one call a day, only when it decides something: whose question was accepted or answered
+  if [ "$CFG_RESUME" = reply ] || { [ "$CFG_COMMANDS" = on ] && printf '%s\n' "$comments" | grep -c "$TAB[[:blank:]]*/regent accept" >/dev/null; }; then
+    me=$(_whoami) || return 1
+  fi
+  _nh_env "$me"
+  out=$(printf '%s\n' "$comments" | awk -F '\t' -v seen="$seen" -v only="$([ "$CFG_RESUME" = reply ] && echo 1)" -v cmds="$CFG_COMMANDS" "$NH_AWK"'
+    NF >= 3 { n++; a[n] = $1; t[n] = $2; b[n] = $3; if (nh_park($3) && (ENVIRON["NH_ME"] == "" || nh_trusted($1))) last = n }
     END {
       if (!last) exit
       for (i = last + 1; i <= n; i++) {
-        if (b[i] ~ /^(\*\*)?Regent autopilot/ || b[i] ~ /^[a-z-]+ (done|did not advance) · /) continue
-        if (b[i] ~ /^[ \t]*\/regent [a-z-]+[ \t]*(\\n|$)/) continue   # a /regent command (commands.sh), not an answer
+        if (nh_own(b[i])) continue
         if (seen != "" && t[i] <= seen) continue
-        printf "## %s, %s\n\n%s\n\n", a[i], t[i], unesc(b[i]); newest = t[i]
+        if (nh_command(b[i])) {   # a /regent command (commands.sh) is no answer, but for a valid accept
+          if (cmds != "on" || !nh_accept(b[i]) || !nh_allowed(a[i]) || !nh_read(nh_unesc(b[last])) || NH_BAD) continue
+          printf "## %s, %s\n\nEvery recommendation of these questions is accepted (/regent accept):\n\n%s\n", a[i], t[i], NH_TEXT
+          newest = t[i]; continue
+        }
+        if (only && !nh_allowed(a[i])) continue
+        printf "## %s, %s\n\n%s\n\n", a[i], t[i], nh_unesc(b[i]); newest = t[i]
       }
       if (newest != "") printf "SEEN\t%s\n", newest
     }')
@@ -806,10 +882,11 @@ _triage_act() {
         return 0
       fi
       qs=$(jq -r '.questions | to_entries[] | "\(.key + 1). \(.value | gsub("[\r\n\t]+"; " ") | .[0:300])"' "$j" 2>/dev/null)
+      ATTN_ASKS="1 1"   # triage questions carry no recommendation
       attn_prepare needs-human question "" "triage: $(printf '%s\n' "$qs" | head -n 1 | sed 's/^[0-9]*\. //')"
       _post "$key" "$ATTN_HEAD
 
-Regent autopilot: needs a person (\`triage\`) — answer in a comment below, then remove the \`$L_NEEDS\` label.
+Regent autopilot: needs a person (\`triage\`) — $(_how_to_answer).
 
 $line
 
@@ -1272,10 +1349,11 @@ select_act() {
       elif _held; then :
       else push_branch || echo "WARN the branch was not pushed"; fi
       # the headline (what and what to do) first, the category as a label: the issue list shows why (attention.sh)
+      ATTN_ASKS=$(_nh_asks "$report") || ATTN_ASKS=""
       attn_prepare needs-human "$(attn_cat "$report")" "$report"
       _post "$key" "$ATTN_HEAD
 
-Regent autopilot: needs a person (\`$step\`, branch \`$BRANCH\`) — answer in a comment below, then remove the \`$L_NEEDS\` label.
+Regent autopilot: needs a person (\`$step\`, branch \`$BRANCH\`) — $(_how_to_answer).
 
 $(cat "$report" 2>/dev/null)$(_audit_tail "$key")" || return 2
       # shellcheck disable=SC2086

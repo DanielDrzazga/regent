@@ -80,6 +80,7 @@ label|nonempty|regent
 allowed_authors|str|
 priority|candidates|priority:high,priority:medium,priority:low
 commands|enum:on,off|on
+resume|enum:label,reply|label
 comments.retry|enum:every,first,off|every
 schedule.window|window|22:00-07:00
 schedule.days|days|mon,tue,wed,thu,fri,sat,sun
