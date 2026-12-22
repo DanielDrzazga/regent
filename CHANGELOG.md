@@ -5,6 +5,16 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.3.1] - 2026-12-20
+
+### Fixed
+
+- **The MR description after a re-verify.** Autopilot copied the first stage table of `verification.md`, so an MR with
+  `Verdict: PASS` still showed the red stages of Run 1. Each stage and each AC now has its last status over the rounds
+  (a re-run writes only the stages it repeated). The acceptance criteria were always empty: `/regent:verify` writes
+  `### AC coverage`, the runner looked for `## AC coverage`; both are read now
+  ([#6](https://github.com/DanielDrzazga/regent/issues/6)).
+
 ## [2.3.0] - 2026-12-17
 
 ### Added

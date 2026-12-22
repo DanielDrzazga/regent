@@ -1102,6 +1102,29 @@ _stage9() {
     on { print }' "$1" | sed -e '/./,$!d'
 }
 
+# _verify_rows <stages|ac> <verification.md>: the rows of the stage tables (first column `#`) or of the AC coverage
+# tables over all rounds, each row once with its last text — a re-run writes only the stages and AC it repeated, so
+# neither the first nor the last table alone is the result (the rule of rule_security, for every row)
+_verify_rows() {
+  awk -v want="$1" -F '|' '
+    function trim(s) { gsub(/[*`]/, "", s); gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+    /^#+[ \t]/ { ac = ($0 ~ /^##+[ \t]+AC coverage/); head = 0; on = 0; next }
+    !/^\|/ { head = 0; on = 0; next }
+    !head { head = 1; k = trim($2); on = (want == "ac") ? ac : (k == "#")
+            if (on && !n) { top = $0; getline sep; next } }
+    !on || /^\|[ \t:|-]+$/ { next }
+    { k = trim($2) }
+    k == "#" || (want == "ac" && k == "REQ/AC") { next }
+    want == "stages" && k !~ /^[0-9]+$/ { next }
+    { if (!(k in row)) key[++n] = k; row[k] = $0 }
+    END {
+      if (!n) exit
+      # stages in their order: a stage first run in a later round comes last in the file
+      if (want == "stages") for (i = 2; i <= n; i++) { k = key[i]; for (j = i - 1; j > 0 && key[j] + 0 > k + 0; j--) key[j + 1] = key[j]; key[j + 1] = k }
+      print top; print sep
+      for (i = 1; i <= n; i++) print row[key[i]] }' "$2" 2>/dev/null
+}
+
 _closes() {
   case "$CFG_TRACKER" in
     trello) echo "Closes https://trello.com/c/$1" ;;
@@ -1139,9 +1162,9 @@ _desc_deliver() {
     [ -z "$out" ] || printf '**WARN** files outside Affected Files: %s\n\n' "$(printf '%s\n' "$out" | awk '{ sub(/^- /, ""); s = s (NR > 1 ? ", " : "") $0 } END { print s }')"
   fi
   if [ -z "$s9" ]; then
-    awk '/^\|/ { print; t = 1; next } t { exit }' "$v" 2>/dev/null
+    _verify_rows stages "$v"
     printf '\n### Acceptance criteria\n\n'
-    awk '/^## AC coverage/ { on = 1; next } on && /^## / { exit } on && /^\|/ { print }' "$v" 2>/dev/null
+    _verify_rows ac "$v"
     echo
   fi
   if [ -n "$arch" ]; then
