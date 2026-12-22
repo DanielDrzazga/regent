@@ -146,7 +146,7 @@ for f in context/*.md; do
   b=$(wc -c < "$f" | tr -d ' ')
   [ "$b" -le 9000 ] || err "$f: $b B > 9000 B — the hook will truncate the context; split the file and add an entry in hooks/hooks.json"
 done
-# The unattended rules (context/autopilot.md, and the step rules in context/autopilot-steps.md; their size: the check
+# The unattended rules (context/autopilot.md, and the step rules in context/autopilot-steps.md and autopilot-verify.md; their size: the check
 # above) name each skill step they replace as `/regent:<skill>` › `<heading>` on one line: every quoted heading starts
 # a heading line in skills/<skill>/*.md, so a renamed step fails here instead of leaving a rule that points nowhere.
 if [ -f context/autopilot.md ]; then
@@ -357,6 +357,7 @@ require context/sdd.md                 'no body and no footers'                 
 require hooks/hooks.json               'subagent sdd subagent\.md'               "the subagent gets the subagent contract"
 require hooks/hooks.json               'session autopilot autopilot\.md'          "an unattended session gets its rules (REGENT_AUTOPILOT=1)"
 require hooks/hooks.json               'session autopilot autopilot-steps\.md'    "an unattended session gets the step rules and the Rework rule"
+require hooks/hooks.json               'session autopilot autopilot-verify\.md'   "an unattended session gets the rules of /regent:verify"
 forbid  hooks/hooks.json               'subagent autopilot'                       "subagents keep their contract: they never ask, so they get no unattended rules"
 forbid  skills/apply/SKILL.md          'regent\.sh|task packet'                 "task CLI removed — apply works on files"
 require context/role.md                '^## Language'                           "English tokens, artifact prose in the .claude/regent.conf language, conversation in the user's language"

@@ -2,6 +2,7 @@
 
 > Injected after `context/autopilot.md` when `REGENT_AUTOPILOT=1`. Each rule below replaces the skill step it
 > names; every other step runs as the skill says. The rules of `context/autopilot.md` hold for every step.
+> `/regent:verify` has a file of its own, `context/autopilot-verify.md` (injected next).
 
 ## /regent:propose
 
@@ -51,19 +52,6 @@
   design detail with the same behavior) → apply it as the skill says and log an ASSUMPTION in place of the
   consent; behavior, a design decision or the goal → `NEEDS HUMAN` with the proposed AMEND as the recommendation.
 - `/regent:apply` › `## Step 5: Status report` — the report, then the final line in place of the next-step pointer.
-
-## /regent:verify
-
-- `/regent:verify` › `## Step 0: Find the change` — open tasks → `AUTOPILOT: FAILED`.
-- `/regent:verify` › `## Open questions (before the verdict)` — nobody answers them: the verdict follows the
-  skill's rule for unanswered questions; write verification.md, commit it as the skill says, and end with
-  `NEEDS HUMAN` listing them.
-- `/regent:verify` › `## Stage 6: Security Review` — runs in every unattended verify, trigger or not: delegate
-  it and record its real status in the stage row, never N/A (the runner checks the row).
-- `/regent:verify` › `## Verdict and writing the result` — a `regent:dba` `WARN` counts as not accepted;
-  its risks become a `NEEDS HUMAN` question.
-- `/regent:verify` › `## FAIL path` — TRACKED: commit the appended Fixes round of tasks.md as well
-  (`git commit -m "docs: add fixes round N of <change>" -- ai/changes/<change>/tasks.md`).
 
 ## /regent:archive
 

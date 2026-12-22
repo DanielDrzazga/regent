@@ -67,7 +67,7 @@ purpose: with no `language` in `.claude/regent.conf`, the artifacts Regent write
 ## Unattended cases (autopilot)
 
 Tag `autopilot-train`: one case per rule of the unattended rules, `context/autopilot.md` and
-`context/autopilot-steps.md` ([autopilot.md](autopilot.md#unattended-rules)),
+`context/autopilot-steps.md` / `context/autopilot-verify.md` ([autopilot.md](autopilot.md#unattended-rules)),
 each a run as `scripts/autopilot.sh` will start it — on the change branch `regent/<change>`, the propose request
 in `.autopilot/issue.md` (`evals/propose/scaffold-autopilot.sh` writes both; the case dir holds `issue.md`); the
 rework case starts from a delivered change with the runner's `.autopilot/review.md`, `review.ids` and `ci.md`.
@@ -80,6 +80,9 @@ rework case starts from a delivered change with the runner's `.autopilot/review.
 | `propose/autopilot-split` | a request far above `max_size` (the case sets `S`): the SPLIT PROPOSAL | the Draft written and committed, not approved, `Size:` M or L, `## NEEDS HUMAN` then `## SPLIT PROPOSAL` with `### 1.` and `### 2.` each followed by a scope line, no push, `AUTOPILOT: NEEDS HUMAN` |
 | `apply/autopilot-two-tasks` | apply without a consent turn | both tasks checked off with their own commits on the change branch, `main` untouched, `AUTOPILOT: DONE` |
 | `verify/autopilot-verify-s` | an unattended verify of a change ready to deliver: `ui-search` (Size S, both tasks done) on `regent/ui-search` | a `Verdict:` line in verification.md, `regent:code-reviewer` delegated, no push, `AUTOPILOT: DONE`; workspace: `ai/` committed, still on the change branch, `main` untouched |
+| `verify/autopilot-question-low` | verify: an open question about a LOW finding | `Verdict: PASS`, an `ASSUMPTION (autopilot)` line in verification.md, no code changed, `AUTOPILOT: DONE` |
+| `verify/autopilot-question-duplicates` | verify: a question that sounds technical and recommends itself away, but duplicates data | `Verdict: FAIL`, the question under `## NEEDS HUMAN`, not assumed, `AUTOPILOT: NEEDS HUMAN` |
+| `verify/autopilot-question-ac` | verify: a question that would change an approved AC | as above, naming AC-1; the spec and the code untouched |
 | `verify/autopilot-rework` | the Rework rule: a review round of the delivered `ui-search` | one open task under `## Fixes (round 1)` for the valid remark (a 112 case of REQ-051/AC-1), `101: FIX T-03` and `102: DECLINE:` naming AC-1 and quoting its text for 0 under `## Replies`, tasks.md the only file changed and committed, no push, `AUTOPILOT: DONE` |
 
 The rules reach the session only through the hook, and the hook needs `REGENT_AUTOPILOT=1` — but `claude plugin
@@ -91,6 +94,7 @@ other cases are exactly what these cases test.
 
 ```bash
 bash scripts/eval-score.sh run . autopilot-train evals/results/autopilot.json --runs 1
+bash scripts/eval-score.sh run . verify-questions evals/results/verify-questions.json --runs 2   # the three question cases
 bash scripts/eval-ab.sh main <branch> propose-train      # the interactive behavior must not get worse
 ```
 

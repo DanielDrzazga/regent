@@ -144,10 +144,10 @@ name="hooks.json: SDD regent:backend-dev — subagent.md only"
 event_in SubagentStart sdd "$(sub regent:backend-dev)"; has_file subagent.md; lacks_file role.md; lacks_file sdd.md; lacks_file sdd-map.md
 expect_has 'The `make` contract'; expect_has 'A spec is a contract'
 name="hooks.json: SDD session without REGENT_AUTOPILOT — no autopilot.md"
-event_in SessionStart sdd "$SESSION"; lacks_file autopilot.md; lacks_file autopilot-steps.md; params_count 0
+event_in SessionStart sdd "$SESSION"; lacks_file autopilot.md; lacks_file autopilot-steps.md; lacks_file autopilot-verify.md; params_count 0
 name="hooks.json: SDD session with REGENT_AUTOPILOT=1 — autopilot.md after the sdd files, then the step rules, one parameters line"
 REGENT_AUTOPILOT=1; export REGENT_AUTOPILOT
-event_in SessionStart sdd "$SESSION"; has_file role.md; has_file subagent.md; has_file autopilot.md; has_file autopilot-steps.md
+event_in SessionStart sdd "$SESSION"; has_file role.md; has_file subagent.md; has_file autopilot.md; has_file autopilot-steps.md; has_file autopilot-verify.md
 params_count 1
 if printf '%s' "$out" | awk -v a="$(head -1 "$REPO/context/subagent.md")" -v b="$(head -1 "$REPO/context/autopilot.md")" \
   'index($0, a) { sa = NR } index($0, b) { sb = NR } END { exit !(sa && sb && sa < sb) }'; then ok; else ko "autopilot.md not after subagent.md"; fi
@@ -156,7 +156,7 @@ if printf '%s' "$out" | awk -v a="$(head -1 "$REPO/context/autopilot.md")" -v b=
 name="hooks.json: REGENT_AUTOPILOT=1, non-SDD session — nothing"
 event_in SessionStart plain "$SESSION"; expect_empty
 name="hooks.json: REGENT_AUTOPILOT=1, regent: subagent — subagent.md only, no autopilot.md"
-event_in SubagentStart sdd "$(sub regent:backend-dev)"; has_file subagent.md; lacks_file autopilot.md; lacks_file autopilot-steps.md
+event_in SubagentStart sdd "$(sub regent:backend-dev)"; has_file subagent.md; lacks_file autopilot.md; lacks_file autopilot-steps.md; lacks_file autopilot-verify.md
 params_count 0
 unset REGENT_AUTOPILOT
 DRAFT='ai/docs/ holds unaccepted init drafts — run /regent:init to review or discard'

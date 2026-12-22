@@ -1170,11 +1170,26 @@ _summary() {
     END { t = (s ~ /[^ \t\n]/) ? s : p; sub(/^\n+/, "", t); sub(/\n+$/, "", t); print t }' "$1" 2>/dev/null
 }
 
+# _assumptions <proposal.md> [<verification.md>]: the `ASSUMPTION (autopilot)` rows of the decisions table, then the lines
+# under Issues of every verify round (context/autopilot-verify.md: verify writes no proposal.md), each line once
 _assumptions() {
-  awk -F '|' '/^\|/ && /ASSUMPTION \(autopilot\)/ {
+  local f=()
+  [ ! -f "$1" ] || f+=("$1")
+  [ ! -f "${2:-}" ] || f+=("$2")
+  [ "${#f[@]}" -gt 0 ] || { echo "- none recorded"; return 0; }
+  awk -F '|' '
+    /^\|/ && /ASSUMPTION \(autopilot\)/ {
       for (i = 2; i <= 5; i++) { c[i] = $i; gsub(/^[ \t]+|[ \t]+$/, "", c[i]) }
-      printf "- **%s** — %s (%s)\n", c[4], c[5], c[2]; n++ }
-    END { if (!n) print "- none recorded" }' "$1" 2>/dev/null
+      printf "- **%s** — %s (%s)\n", c[4], c[5], c[2]; n++; next }
+    /^[ \t]*[-*][ \t].*ASSUMPTION \(autopilot\)[*`]*:/ {
+      st = match($0, /Stage [0-9]+/) ? ", " substr($0, RSTART, RLENGTH) : ""
+      t = $0; sub(/^.*ASSUMPTION \(autopilot\)[*`]*:[*`]*[ \t]*/, "", t); sub(/[ \t\r]+$/, "", t)
+      if (t == "" || t in seen) next
+      seen[t] = 1; n++
+      i = index(t, " — ")
+      if (i) printf "- **%s** — %s (/regent:verify%s)\n", substr(t, 1, i - 1), substr(t, i + length(" — ")), st
+      else printf "- %s (/regent:verify%s)\n", t, st }
+    END { if (!n) print "- none recorded" }' "${f[@]}" 2>/dev/null
 }
 
 # _stage9 <report>: the MR/PR description section of the verify report (Stage 9), without its heading
@@ -1275,7 +1290,7 @@ _desc_deliver() {
     _desc_archived "$c" "$arch" "$mb"
   fi
   printf '## Decisions made by autopilot\n\n%s\n\n---\nRegent autopilot · ≈ $%s in sessions · branch `%s`\n\n%s\n' \
-    "$(_assumptions "$p")" "$(_task_spent "$key")" "$BRANCH" "$(_closes "$key")"
+    "$(_assumptions "$p" "$v")" "$(_task_spent "$key")" "$BRANCH" "$(_closes "$key")"
 }
 
 # _desc_archived <change> <archived dir> <merge base>: the `## Archive` block of an MR that carries its archive (archive =

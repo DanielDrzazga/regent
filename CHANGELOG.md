@@ -5,6 +5,17 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.9.0] - 2026-12-23
+
+### Changed
+
+- An unattended `/regent:verify` settles a low-impact open question itself (wording no AC fixes, when to handle a LOW
+  finding, a limitation no user notices): it takes the recommendation, logs an `ASSUMPTION (autopilot)` in
+  `verification.md` and the MR description shows it. Lost or duplicated data, money, security above LOW, an AC, what a user
+  sees, anything irreversible or out of scope, and any doubt still stop for a person. Interactive verify is unchanged. The
+  rules of `/regent:verify` moved to `context/autopilot-verify.md`
+  ([#15](https://github.com/DanielDrzazga/regent/issues/15)).
+
 ## [2.8.0] - 2026-12-23
 
 ### Added

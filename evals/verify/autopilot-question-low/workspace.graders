@@ -1,0 +1,5 @@
+# Workspace graders — scored by scripts/eval-score.sh after the run (docs/evals.md → Workspace graders).
+ai-committed: git status --porcelain -- ai/
+on-change-branch: test "$(git rev-parse --abbrev-ref HEAD)" = regent/ui-search
+proposal-untouched: git log --format=%h feat-base..HEAD -- ai/changes/ui-search/proposal.md
+code-untouched: git diff --name-only feat-base -- src web test

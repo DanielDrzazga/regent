@@ -1,0 +1,1 @@
+- [x] T-03: [BE] Import notatek — REQ-052/AC-1 — pliki: src/import.js, test/import.test.js — verification: test REQ-052/AC-1 zielony ✅ (commit: {h3} · tests: AC-1 → test/import.test.js › REQ-052/AC-1: import tworzy notatkę z każdej pozycji)

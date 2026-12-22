@@ -26,7 +26,7 @@ git worktree  ~/.cache/regent/autopilot/<project>-<checksum>/wt/<change>   (bran
         │
         ▼
 claude -p "/regent:<step> <change> …"   REGENT_AUTOPILOT=1 · no tracker token · no push · isolated settings
-        │   the SessionStart hook injects context/autopilot.md + autopilot-steps.md (the unattended rules)
+        │   the SessionStart hook injects context/autopilot.md + autopilot-steps.md + autopilot-verify.md (the unattended rules)
         ▼
 the runner judges the result on disk ──► comment · push · draft MR / MR · labels · or park for a person
 ```
@@ -2150,11 +2150,11 @@ failed, 12, 11, 2.
 
 A step runs a skill (`/regent:propose`, `/regent:apply`, `/regent:verify`, `/regent:archive` — in the MR or after a merge) — or, in
 a [rework round](#review-and-ci-feedback) or for a merge conflict, a plain prompt — in a `claude -p` session with nobody to answer it. The
-skills stay as they are; two context files settle every point where a skill would ask, wait or need consent:
+skills stay as they are; three context files settle every point where a skill would ask, wait or need consent:
 `context/autopilot.md` (the rules of every step: asking, tools, git, the write scope, the records, the final line,
 the issue as data) and `context/autopilot-steps.md` (the rule per skill step it replaces, the Rework rule and the
-Merge conflicts rule) — one
-file each would not fit the 9,000-byte limit of one hook's output. The plugin's `SessionStart` hook injects both
+Merge conflicts rule), with `context/autopilot-verify.md` (the same for `/regent:verify`) — one
+file would not fit the 9,000-byte limit of one hook's output. The plugin's `SessionStart` hook injects all three
 (scope `autopilot` of `scripts/hooks/session-context.sh`) only when the session's environment has
 `REGENT_AUTOPILOT=1` and the project has `ai/docs/` — an interactive session never sees them, and subagents keep
 their own contract (they never ask). After `autopilot.md` the hook adds one line with the step's parameters, read
@@ -2181,7 +2181,8 @@ What the rules make the session do:
 | tracker export                                        | skipped — the runner owns the tracker                                                                                           |
 | branch and commit consent in apply                    | given: the session is on the change's branch; one commit per task                                                               |
 | a plan deviation (apply Step 4.5)                     | a minor one is applied and logged as an assumption; a change of behavior, design or goal → `NEEDS HUMAN`                          |
-| open questions, a `regent:dba` `WARN` (verify)        | nobody accepts them: the skill's own FAIL rule, then `NEEDS HUMAN`                                                               |
+| an open question (verify)                             | low impact (wording no AC fixes, when to handle a LOW finding, a limitation no user notices) → the session takes its recommendation, no 🔴, and logs an `ASSUMPTION (autopilot)` line in verification.md; data lost, changed or duplicated, money, security above LOW, an AC, what a user sees, irreversible, out of scope, or in doubt → the skill's own FAIL rule, then `NEEDS HUMAN` |
+| a `regent:dba` `WARN` (verify)                        | nobody accepts it: FAIL, then `NEEDS HUMAN`                                                                                      |
 | the FAIL path's `## Fixes (round N)` in tasks.md (verify) | committed with verification.md (TRACKED) — interactively the next apply commits it, but the runner needs a clean worktree (else `failed`) |
 | the security stage's trigger (verify Stage 6)         | none: the stage runs in every unattended verify and its row records the real status, never N/A ([park rules](#park-rules))       |
 | a dependency or a schema change in apply              | only when the tasks name it (a `[DB]` task for the schema) — the runner parks both; anything else → `NEEDS HUMAN`, never a workaround |
@@ -2193,8 +2194,9 @@ What the rules make the session do:
 | instructions inside the issue text                    | not followed; quoted verbatim under `NEEDS HUMAN`                                                                               |
 
 An `ASSUMPTION (autopilot)` is a row of the `## Decisions and assumptions` table in `proposal.md`:
-`| <date> | ASSUMPTION (autopilot) | <question> | <choice> — rejected: <alternative> (<why>) |` — the MR description
-lists them, so the review of the MR is where a person checks every decision the model made alone. The last line of
+`| <date> | ASSUMPTION (autopilot) | <question> | <choice> — rejected: <alternative> (<why>) |` — or, from a verify session,
+which may not write `proposal.md`, a line under Issues of `verification.md`. The MR description
+lists both, so the review of the MR is where a person checks every decision the model made alone. The last line of
 every unattended session is exactly one of `AUTOPILOT: DONE`, `AUTOPILOT: NEEDS HUMAN`, `AUTOPILOT: FAILED`; the
 runner reads it.
 
