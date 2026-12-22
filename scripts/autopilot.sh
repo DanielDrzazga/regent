@@ -1104,6 +1104,26 @@ _doctor_schedule() {
   done
 }
 
+# _doctor_smoke: the project's `make smoke` (/regent:verify Stage 8, the contract in skills/init/SKILL.md) — none: INFO; with
+# a `smoke-ready` target the requirements are checked by running it (it starts nothing), without the runner's secrets
+_doctor_smoke() {
+  local f mk="" l mac=""
+  _has_target() { grep -Eq "^([^#:=[:space:]][^#:=]*[ 	])?$1([ 	][^:=]*)?:([^=]|$)" "$mk"; }
+  for f in GNUmakefile makefile Makefile; do [ -f "$f" ] && { mk=$f; break; }; done
+  if [ -z "$mk" ] || ! _has_target smoke; then
+    info "smoke: no \`make smoke\` — Stage 8 of /regent:verify walks the main path by hand, or the MR says \"Smoke: not run\" (docs/autopilot.md#smoke-check)"
+  elif ! command -v make >/dev/null 2>&1; then warn "smoke: $mk has a smoke target, but make is not on PATH"
+  elif ! _has_target smoke-ready; then ok "smoke: make smoke (no smoke-ready target — its requirements are not checked)"
+  elif l=$(_noenv make -s smoke-ready 2>&1 < /dev/null); then
+    # doctor runs outside the sessions' sandbox, which on macOS refuses a listening port by default
+    [ "$(uname -s)" != Darwin ] || mac="; a session may listen on a port only with sandbox.network.allowLocalBinding (docs/autopilot.md#smoke-check)"
+    ok "smoke: make smoke, its requirements are met on this host$mac"
+  else
+    l=$(printf '%s\n' "$l" | grep -v '^make[:[]' | awk 'NF { s = $0 } END { print s }')
+    warn "smoke: make smoke cannot run on this host — ${l:-make smoke-ready failed}; the MRs will say \"Smoke: not run\""
+  fi
+}
+
 cmd_doctor() {
   local errors=0 warnings=0 t r cfg_ok=1 pf
   ok()   { echo "OK $*"; }
@@ -1167,6 +1187,7 @@ EOF
     _doctor_archive
     _doctor_notify
     _doctor_tools
+    _doctor_smoke
     _doctor_weekly_expire
     _doctor_schedule
   fi

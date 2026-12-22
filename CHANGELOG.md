@@ -5,6 +5,21 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.8.0] - 2026-12-23
+
+### Added
+
+- **`make smoke`** — an optional `Makefile` target for Stage 8 of `/regent:verify`: it starts what it needs, walks the main path
+  and stops what it started; it fails → 🔴. `make smoke-ready` says whether it can run on this host. `/regent:init` offers both
+  when the repo shows how to start the application, the Node template has an example, `autopilot.sh doctor` checks them
+  ([#19](https://github.com/DanielDrzazga/regent/issues/19), [Smoke check](docs/autopilot.md#smoke-check)).
+
+### Changed
+
+- A smoke check that is needed but cannot run is no longer N/A: Stage 8 says `⚠️ not run — <reason>` with the steps to do by
+  hand (`### Smoke by hand`), and an autopilot MR shows both. It does not block.
+- The runner ends the processes a session left running in its process group.
+
 ## [2.7.1] - 2026-12-23
 
 ### Removed

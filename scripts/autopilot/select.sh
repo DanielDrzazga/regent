@@ -1210,6 +1210,23 @@ _verify_rows() {
       for (i = 1; i <= n; i++) print row[key[i]] }' "$2" 2>/dev/null
 }
 
+# _smoke_note <verification.md>: the smoke check was needed and could not run (`/regent:verify` Stage 8: a `Smoke Check` row
+# `not run — <reason>`; the last row over the rounds counts) — one line with the reason, then the steps of the last
+# `Smoke by hand` section. Nothing for any other status
+_smoke_note() {
+  awk -F '|' '
+    function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+    /^#+[ \t]/ { hand = ($0 ~ /^#+[ \t]+Smoke by hand/); if (hand) steps = ""; next }
+    /^[ \t]*\|/ { k = $3; gsub(/[*`]/, "", k); if (NF >= 4 && trim(k) == "Smoke Check") { st = $4; for (i = 5; i < NF; i++) st = st "|" $i }; next }
+    hand { steps = steps $0 "\n" }
+    END {
+      i = index(tolower(st), "not run"); if (!i) exit
+      r = substr(st, i + 7); sub(/^[ \t]*(—|–|-|:)?[ \t]*/, "", r); r = trim(r)
+      printf "**WARN** Smoke: not run — %s\n\n", (r == "" ? "no reason recorded" : r)
+      sub(/^[ \t\n]+/, "", steps); sub(/[ \t\n]+$/, "", steps)
+      if (steps != "") printf "By hand, before the merge:\n\n%s\n\n", steps }' "$1" 2>/dev/null
+}
+
 _closes() {
   case "$CFG_TRACKER" in
     trello) echo "Closes https://trello.com/c/$1" ;;
@@ -1246,6 +1263,7 @@ _desc_deliver() {
     if [ -n "$arch" ]; then out=$(cat "$WT/.autopilot/scope-warn" 2>/dev/null); else out=$(rule_scope "$c") || :; fi
     [ -z "$out" ] || printf '**WARN** files outside Affected Files: %s\n\n' "$(printf '%s\n' "$out" | awk '{ sub(/^- /, ""); s = s (NR > 1 ? ", " : "") $0 } END { print s }')"
   fi
+  _smoke_note "$v"
   if [ -z "$s9" ]; then
     _verify_rows stages "$v"
     printf '\n### Acceptance criteria\n\n'

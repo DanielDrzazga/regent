@@ -820,6 +820,7 @@ run_session() {
       kill -TERM -- "-$pid" 2>/dev/null; sleep 5 & sp=$!; wait "$sp"; kill -KILL -- "-$pid" 2>/dev/null ) &
     wd=$!
     wait "$pid"; rc=$?
+    kill -TERM -- "-$pid" 2>/dev/null   # what the session started and left running (a dev server of the smoke check)
     kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
     exit "$rc"
   )

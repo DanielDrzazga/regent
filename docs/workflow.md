@@ -57,7 +57,7 @@ A dev does not silently narrow AC: it reports `SCOPE:` in `OPEN QUESTIONS`. A ch
 | 5 | Database Review (if applicable) | `regent:dba` |
 | 6 | Security Review (if applicable) | `regent:security-auditor` |
 | 7 | Observability Sync (if `ai/docs/observability/`) | main session (reflection, no delegation) |
-| 8 | Smoke Check — happy path in the running app (if applicable) | main session |
+| 8 | Smoke Check — happy path in the running app (if applicable): `make smoke` when the project has it; needed but impossible here → `not run`, with the steps to do by hand | main session |
 | 9 | Git & Release Readiness | — |
 
 Rule: **AC without a test = at most ⚠️ PARTIAL, never ✅ PASS.**
