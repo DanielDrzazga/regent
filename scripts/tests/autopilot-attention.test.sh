@@ -75,6 +75,9 @@ run "attn_cat $R/tools.md"; expect_eq "$out" tools
 run "attn_cat $R/rule.md"; expect_eq "$out" rule
 run "attn_cat $R/question.md"; expect_eq "$out" question
 run "attn_cat $R/missing.md"; expect_eq "$out" question
+printf '## NEEDS HUMAN\n1. Which route?\n\nDenied tool calls in this session (allowed_tools, permission_mode):\n- Bash: curl x\n' > "$R/asked.md"
+run "attn_cat $R/asked.md"; expect_eq "$out" question
+run "attn_reason $R/asked.md"; expect_eq "$out" "Which route?"
 
 name="attn_reason: the first question of a NEEDS HUMAN section; a park rule names its rules; else the first line"
 run "attn_reason $R/question.md"; expect_eq "$out" "Which auth scheme: basic or token?"

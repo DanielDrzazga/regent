@@ -5,6 +5,16 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.4.2] - 2026-12-22
+
+### Fixed
+
+- **A denied tool call hid the question of an autopilot session.** A step that ended with `AUTOPILOT: NEEDS HUMAN` and had
+  any denied call was reported as "needed tools outside `allowed_tools`", also with `denials = warn`: the issue, the board
+  and `notify.command` never showed the question. The report now opens with the `## NEEDS HUMAN` section and lists the
+  denied calls below it; the label is `regent-why:question`
+  ([#12](https://github.com/DanielDrzazga/regent/issues/12)).
+
 ## [2.4.1] - 2026-12-22
 
 ### Fixed

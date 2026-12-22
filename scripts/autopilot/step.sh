@@ -42,7 +42,8 @@
 #   judge <key> <change> <step>    the checks after a session, in order: stopped by the kill switch (no attempt;
 #                                  with uncommitted changes needs-human) · a limit (text or a rate_limit_event whose
 #                                  status is a rejection — neither allowed nor allowed_warning; limit-until by the window
-#                                  limits_hit_window names) · subtype ·
+#                                  limits_hit_window names) · subtype · a NEEDS HUMAN section with that final line
+#                                  (the denied calls are listed below it) ·
 #                                  permission_denials (denials = warn: only when the step did not advance or did not
 #                                  end DONE — else a `Denied tool calls` report section, JDENIED, a WARN line) · the final AUTOPILOT line · the expected state on disk ·
 #                                  a clean worktree (a verify PASS without the security stage is an attempt); records
@@ -850,6 +851,9 @@ _needs_human_section() {
     END { printf "%s", (sec != "" ? sec : all) }'
 }
 
+# _asks <text>: 0 when it has a "## NEEDS HUMAN" section
+_asks() { [ "$(printf '%s\n' "$1" | grep -cE '^#+[[:space:]]*NEEDS HUMAN')" -gt 0 ]; }
+
 # _attempt <reason text>: the step did not advance — count it; at attempts.max → needs-human
 _attempt() {
   local n
@@ -1003,7 +1007,7 @@ $(cat "$prev" 2>/dev/null)"
 }
 
 judge() {
-  local key=$1 c=$2 res subtype cost sid text denials denied final limit=0 dirty spent before prev sec
+  local key=$1 c=$2 res subtype cost sid text denials denied final asked=0 limit=0 dirty spent before prev sec
   JSTEP=$3
   res=$(jq -R -c 'fromjson? | select(type == "object" and .type == "result")' "$SESSION_OUT" 2>/dev/null | tail -n 1)
   limits_snapshot_from_stream "$SESSION_OUT"
@@ -1066,6 +1070,10 @@ $dirty"
       _attempt "The session ended without a result (exit $SESSION_RC); stderr: $(tail -n 5 "$SESSION_LOG" 2>/dev/null)"
     elif [ "$subtype" != success ]; then
       _attempt "The session ended with \`$subtype\`: $(printf '%s' "$res" | jq -r '(.errors // []) | join("; ")')"
+    elif [ "$final" = "AUTOPILOT: NEEDS HUMAN" ] && { [ -z "$denials" ] || _asks "$text"; }; then
+      # before the denied calls: a question outranks them, whatever `denials` says — they are listed below it
+      OUTCOME=needs-human; asked=1
+      _report "$(_needs_human_section "$text")"
     elif [ -n "$denials" ] && ! { [ "$CFG_DENIALS" = warn ] && [ "$final" = "AUTOPILOT: DONE" ] && _advanced "$c" "$JSTEP"; }; then
       # denials = park (the default): a denied call may be a skipped test run — the verdict would rest on less;
       # warn: a step that advanced and ended DONE goes on below, the denied calls in its report
@@ -1075,9 +1083,6 @@ $dirty"
 $denials
 
 Widen \`allowed_tools\` (or confirm the step should do without them), then remove the regent-needs-human label."
-    elif [ "$final" = "AUTOPILOT: NEEDS HUMAN" ]; then
-      OUTCOME=needs-human
-      _report "$(_needs_human_section "$text")"
     elif [ "$final" = "AUTOPILOT: FAILED" ]; then
       _attempt "$(printf '%s\n' "$text" | sed '/^[*`_ ]*AUTOPILOT:/d')"
     elif _advanced "$c" "$JSTEP" && [ "$JSTEP" = verify ] && [ "$VERDICT" = PASS ] \
@@ -1107,6 +1112,7 @@ $(printf '%s\n' "$text" | sed '/^[*`_ ]*AUTOPILOT:/d')"
   # a step that did not advance names them, so a person sees whether allowed_tools held it back
   if [ "$OUTCOME" != advanced ] && [ -n "$REPORT" ]; then
     denied=$(_stream_denials "$SESSION_OUT")
+    [ -n "$denied" ] || [ "$asked" = 0 ] || denied=$denials
     [ -z "$denied" ] || printf '\nDenied tool calls in this session (allowed_tools, permission_mode):\n%s\n' "$denied" >> "$REPORT"
   fi
   # answers that reached a propose or rework session that ended are used up
