@@ -21,6 +21,9 @@ Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
 - The `apply` and `verify` sessions after a `NEEDS HUMAN` are told where the answers are, and use them up; before, only
   `propose` and `rework` were.
+- **GitLab: a delivery could fail although the branch was pushed.** Pushing an unchanged branch with push options lets git
+  die of SIGPIPE now and then, without a message; the tick then reported `git push … failed` and left the merge request to
+  the next one. After a failed push the remote's commit decides now.
 
 ## [2.4.2] - 2026-12-22
 

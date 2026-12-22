@@ -613,6 +613,30 @@ origin_has "ai/changes/archive/2026-11-16-$W/proposal.md" && ok || bad "the push
 comments_of 7 | tail -n 1 | grep -q 'delivered on hostA, branch `regent/7-add-ping` — .* · archived in the MR\. ≈' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
 jq -r '.mrs[-1].body' "$STATE" | grep -qx '## Archive' && ok || bad "no ## Archive block in the MR: $(jq -r '.mrs[-1].body' "$STATE")"
 
+# git dies of SIGPIPE now and then when it pushes an unchanged branch with push options (GitLab): here always
+REALGIT=$(command -v git)
+printf '#!/bin/sh\ncase " $* " in *" push "*" -o "*) kill -PIPE $$ ;; esac\nexec %s "$@"\n' "$REALGIT" > "$T/git-sigpipe"; chmod +x "$T/git-sigpipe"
+name="the push dies of SIGPIPE, the remote has the commit already: delivered"
+fresh "archive = in-mr"
+branch 7 3 3 PASS
+archive_branch 7
+inflight 7 regent,regent-working
+cp "$T/git-sigpipe" "$T/bin/git"; tick; rm -f "$T/bin/git"
+expect_code 0
+expect_has "INFO regent/$W is already on the remote"
+comments_of 7 | tail -n 1 | grep -q 'delivered on hostA' && ok || bad "comment: $(comments_of 7 | tail -n 1)"
+
+name="the push fails and the remote has an older commit: an error, nothing delivered"
+fresh "archive = in-mr"
+branch 7 3 3 PASS
+archive_branch 7
+inflight 7 regent,regent-working
+git -C "$S/origin.git" update-ref "refs/heads/regent/$W" "regent/$W~1"
+cp "$T/git-sigpipe" "$T/bin/git"; tick; rm -f "$T/bin/git"
+expect_code 3
+expect_has "ERROR git push origin regent/$W failed"
+comments_of 7 | grep -q 'delivered on hostA' && bad "delivered without the push" || ok
+
 name="archived branch, the base moved, a code conflict, conflicts = park: needs-human, the branch is pushed un-archived"
 fresh "archive = in-mr"
 branch 7 3 3 PASS "export const a = 2;"

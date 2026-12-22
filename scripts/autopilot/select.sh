@@ -1138,7 +1138,7 @@ host_last() {
 _base_branch() { if [ -n "$CFG_BASE_BRANCH" ]; then echo "$CFG_BASE_BRANCH"; else _remote_head; fi; }
 
 push_branch() {
-  local base remote=origin
+  local base tip remote=origin
   [ -n "$CFG_GIT_PUSH_URL" ] && remote=$CFG_GIT_PUSH_URL
   ap_write "git push $remote $BRANCH" || return 1
   case "$BRANCH" in
@@ -1148,8 +1148,15 @@ push_branch() {
   base=$(_base_branch)
   if [ -z "$base" ] || [ "$BRANCH" = "$base" ]; then echo "ERROR push refused: '$BRANCH' is the base branch (or the base is unknown)"; return 1; fi
   # an explicit refspec (no + — never a force push): the same branch name on the remote
-  git -C "$WT" push -q "$@" "$remote" "refs/heads/$BRANCH:refs/heads/$BRANCH" < /dev/null \
-    || { echo "ERROR git push $remote $BRANCH failed"; return 1; }
+  if ! git -C "$WT" push -q "$@" "$remote" "refs/heads/$BRANCH:refs/heads/$BRANCH" < /dev/null; then
+    # an unchanged branch pushed with push options (GitLab): git can die of SIGPIPE, the remote has nothing to read them
+    # for. What counts is the remote's commit
+    tip=$(git -C "$WT" rev-parse -q --verify "refs/heads/$BRANCH")
+    if [ -z "$tip" ] || [ "$(git -C "$WT" ls-remote "$remote" "refs/heads/$BRANCH" < /dev/null 2>/dev/null | cut -f1)" != "$tip" ]; then
+      echo "ERROR git push $remote $BRANCH failed"; return 1
+    fi
+    echo "INFO $BRANCH is already on the remote"; return 0
+  fi
   echo "INFO pushed $BRANCH${CFG_GIT_PUSH_URL:+ to git.push_url}"
 }
 
