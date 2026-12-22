@@ -74,9 +74,7 @@ usage() { sed -n '2,25p' "$0" | sed -E 's/^# ?//'; exit 2; }
 # Emits TSV records: role, file, line, kind, section, REQ, value.
 # Kinds: SEC, REQ, AC, SAME (AC marked "(unchanged)"), DROP (Removed AC), REASON, WAS, INV, PLACEHOLDER.
 # Skips code blocks and HTML comments — template instructions are not content.
-# Markers: English (**Removed AC:**, **Was:**, **Reason:**, "(unchanged)") and, for artifacts written
-# before the translation, the legacy Polish ones (the second alternative in each regex below).
-# Legacy Polish markers (since 1.0.0): may be removed in 1.2.0 or later — docs/roadmap.md.
+# Markers: **Removed AC:**, **Was:**, **Reason:**, "(unchanged)" — English in every artifact language.
 PARSE_AWK='
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
 function rec(kind, val) { gsub(/\t/, " ", val); printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", role, FILENAME, FNR, kind, sec, req, val }
@@ -96,7 +94,7 @@ FNR == 1 { fence = 0; incom = 0; sec = ""; req = ""; indrop = 0 }
     if (e) line = substr(line, 1, s - 1) substr(rest, e + 3)
     else { line = substr(line, 1, s - 1); incom = 1; break }
   }
-  if (line ~ /REQ-(XXX|YYY|ZZZ|NNN)|\{\{[A-Z_]+\}\}|\[(Name|Requirement name|precondition|user or system action|expected result|testable criterion|criterion|changed criterion|new criterion)[] ]|\[kryterium|\[Nazwa|\[warunek|\[akcja|\[oczekiwany/)
+  if (line ~ /REQ-(XXX|YYY|ZZZ|NNN)|\{\{[A-Z_]+\}\}|\[(Name|Requirement name|precondition|user or system action|expected result|testable criterion|criterion|changed criterion|new criterion)[] ]/)
     rec("PLACEHOLDER", trim(line))
   if (line ~ /^## /) { sec = trim(substr(line, 4)); req = ""; rec("SEC", sec); next }
   if (line ~ /^### REQ-[0-9]+/) {
@@ -115,17 +113,17 @@ FNR == 1 { fence = 0; incom = 0; sec = ""; req = ""; indrop = 0 }
   if (line ~ /^[ \t]*[-*] \[[ xX]\]/) indrop = 0
   if (req != "" && line ~ /^[ \t]*[-*] (\[[ xX]\] )?(\*\*)?AC-[0-9]+/) {
     match(line, /AC-[0-9]+/); a = substr(line, RSTART, RLENGTH); rec("AC", a)
-    if (line ~ /\((unchanged|bez zmian)\)/) rec("SAME", a)
+    if (line ~ /\(unchanged\)/) rec("SAME", a)
     next
   }
-  if (req != "" && line ~ /^\*\*(Removed AC|Usunięte AC):?\*\*/) {
-    rest = line; sub(/^\*\*(Removed AC|Usunięte AC):?\*\*/, "", rest)
+  if (req != "" && line ~ /^\*\*Removed AC:?\*\*/) {
+    rest = line; sub(/^\*\*Removed AC:?\*\*/, "", rest)
     while (match(rest, /AC-[0-9]+/)) { rec("DROP", substr(rest, RSTART, RLENGTH)); rest = substr(rest, RSTART + RLENGTH) }
     indrop = 1   # following list items ("- AC-3 — reason") are removed AC too
     next
   }
-  if (req != "" && line ~ /^\*\*(Reason|Powód):?\*\*/) { rec("REASON", ""); next }
-  if (line ~ /^\*\*(Was|Było):?\*\*/) { rec("WAS", ""); next }
+  if (req != "" && line ~ /^\*\*Reason:?\*\*/) { rec("REASON", ""); next }
+  if (line ~ /^\*\*Was:?\*\*/) { rec("WAS", ""); next }
   if (line ~ /INV-[0-9]+/ && toupper(sec) ~ /^INVARIANTS/) { match(line, /INV-[0-9]+/); rec("INV", substr(line, RSTART, RLENGTH)) }
 }
 '
@@ -342,7 +340,6 @@ cmd_change() {
 
   status=$(meta_field "$dir/proposal.md" Status)
   typ=$(meta_field "$dir/proposal.md" Type)
-  [ -n "$typ" ] || typ=$(meta_field "$dir/proposal.md" Typ)   # legacy Polish field name
   case "$status" in
     Draft|Approved|Rejected) info "$dir/proposal.md Status: $status" ;;
     "") [ -f "$dir/proposal.md" ] && err "$dir/proposal.md: no Status field" ;;
@@ -429,17 +426,16 @@ EOF
         m = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH); refs++
         if (!(m in inv)) printf "WARN  %s %s refers to a nonexistent %s\n", loc, id, m
       }
-      # legacy Polish markers accepted too: "bez REQ", "weryfikacja:", "testy:"
-      if (refs == 0 && grp !~ /^SETUP/ && txt !~ /no REQ|bez REQ/) printf "WARN  %s %s without a REQ/AC, INV reference (or explicitly: no REQ: reason)\n", loc, id
-      if (tolower(txt) !~ /(verification|weryfikacja):/) printf "WARN  %s %s without verification:\n", loc, id
+      if (refs == 0 && grp !~ /^SETUP/ && txt !~ /no REQ/) printf "WARN  %s %s without a REQ/AC, INV reference (or explicitly: no REQ: reason)\n", loc, id
+      if (tolower(txt) !~ /verification:/) printf "WARN  %s %s without verification:\n", loc, id
       # push/MR/merge happen after /regent:verify (Stage 9 writes the MR description), never in /regent:apply
-      # non-ASCII bytes (prose in the artifact language) count as letters, not word boundaries: "prób" is no "pr"
+      # non-ASCII bytes (prose in the artifact language) count as letters, not word boundaries: "pr" before one is no word
       lt = " " tolower(txt) " "; gsub(/[^ -~]/, "x", lt)
       if (lt ~ /git push|push (the |a )?(branch|changes|commits)|merge request|pull request|[^a-z0-9](mr|pr)[^a-z0-9]/) printf "WARN  %s %s pushes or opens an MR/PR — that comes after /regent:verify, not in /regent:apply\n", loc, id
       # the branch is a precondition of /regent:apply (Step 2), not a task: it changes no files, so it never gets a commit trace
       if (lt ~ /(create|start) (a |the )?(feature |git |working )?branch|checkout -b|switch -c/) printf "WARN  %s %s creates a branch — that happens before /regent:apply (Step 2), not in a task\n", loc, id
       if (st == "DONE" && txt !~ /commit: [0-9a-f]/) printf "WARN  %s %s checked off without a trace (commit: <hash>) — /regent:apply 4c\n", loc, id
-      if (st == "DONE" && txt ~ /(REQ|INV)-[0-9]+/ && txt !~ /(tests|testy):/) printf "WARN  %s %s checked off without a tests: mapping — the reviewer will not find the AC test\n", loc, id
+      if (st == "DONE" && txt ~ /(REQ|INV)-[0-9]+/ && txt !~ /tests:/) printf "WARN  %s %s checked off without a tests: mapping — the reviewer will not find the AC test\n", loc, id
     }
     END {
       for (i = 1; i <= na; i++) {

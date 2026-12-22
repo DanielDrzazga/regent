@@ -281,68 +281,6 @@ awk '{ print } /^### REQ-002:/ { print ""; print "#### Scenario: lockout" }' "$C
 run change add-login
 expect_code 0; expect_has 'RESULT: OK'; expect_not 'without AC'
 
-# ---------------------------------------------------------------- legacy Polish markers
-# Artifacts written before the translation keep parsing: Typ, Usunięte AC, Było, Powód,
-# (bez zmian), weryfikacja:, testy:, bez REQ.
-name="legacy: Polish markers still parse"; fresh
-cat > "$C/proposal.md" <<'EOF'
-# Proposal: add-login
-
-| Pole | Wartość |
-|------|---------|
-| Typ | feature |
-| Status | Approved |
-EOF
-cat >> "$P/ai/specs/auth.md" <<'EOF'
-
-### REQ-003: Old lockout
-
-- [ ] AC-1: old behavior
-EOF
-cat > "$C/specs/auth.md" <<'EOF'
-# Spec: auth — Delta for add-login
-
-## ADDED
-
-### REQ-002: Lockout after 5 attempts
-
-- [ ] AC-1: the fifth failed attempt locks the account
-- [ ] AC-2: a locked account gets 423
-
-## MODIFIED
-
-### REQ-001: Password login
-
-- [ ] AC-1: correct password logs in (bez zmian)
-
-**Usunięte AC:** AC-2 — merged into REQ-002
-**Było:** 401 without a counter
-**Powód:** the lockout needs a counter
-
-## REMOVED
-
-### REQ-003: Old lockout
-
-**Powód:** replaced by REQ-002
-EOF
-cat > "$C/tasks.md" <<'EOF'
-# Tasks: add-login
-
-## Implementation
-- [x] T-01: [BE] lockout — REQ-002 — weryfikacja: tests REQ-002 ✅ (commit: 2222222 · testy: tests/login.test.ts › locks)
-- [ ] T-02: [BE] cleanup — bez REQ: housekeeping — weryfikacja: lint
-EOF
-run change add-login
-expect_code 0; expect_has 'RESULT: OK'; expect_has '1/2 done'
-expect_not 'without verification:|without a tests: mapping|without a REQ|without \*\*Reason|has no task'
-run preflight add-login
-expect_code 0; expect_not '^ERROR'
-printf '# Proposal\n\n| Typ | refactor |\n| Status | Draft |\n' > "$C/proposal.md"; run change add-login
-expect_code 1; expect_has 'ERROR .*refactor without INVARIANTS'
-printf '\n**Było:** x\n\n### REQ-004: Legacy\n\n- [ ] AC-1: x (bez zmian)\n\n**Usunięte AC:** AC-2\n' >> "$P/ai/specs/auth.md"; run postmerge add-login
-expect_code 1; expect_has 'ERROR .*Was: line in the main spec'; expect_has 'ERROR .*\(unchanged\) marker in the main spec'
-expect_has 'ERROR .*Removed AC line in the main spec'
-
 # ---------------------------------------------------------------- preflight
 name="preflight: valid delta"; fresh; run preflight add-login
 expect_code 0; expect_not '^ERROR'

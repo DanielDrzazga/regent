@@ -5,6 +5,15 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.7.1] - 2026-12-23
+
+### Removed
+
+- `scripts/sdd-check.sh` no longer reads the Polish markers of artifacts from before 1.0.0: the twins of `(unchanged)`,
+  `**Removed AC:**`, `**Reason:**`, `**Was:**`, `verification:`, `tests:` and `no REQ`, the `Typ` field and the Polish
+  placeholders. It read them in active changes only; an unfinished change that old needs the English ones. The board still
+  shows archived changes of that age ([#22](https://github.com/DanielDrzazga/regent/issues/22)).
+
 ## [2.7.0] - 2026-12-23
 
 ### Added

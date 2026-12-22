@@ -303,12 +303,11 @@ hits=$(in_files "$REFS" -nE "$RETIRED")
 [ -z "$hits" ] || err "retired name in content: $hits"
 
 # --- 6b. Language: artifacts are English ---------------------------------------------------
-# Polish characters are allowed only where they are data: legacy markers that sdd-check.sh still
-# accepts, test fixtures, eval data (the notes-app project and the user prompts in case.yaml — a
+# Polish characters are allowed only where they are data: test fixtures, eval data (the notes-app project and the user prompts in case.yaml — a
 # Polish-speaking user on a project with Polish docs) and this file (the pattern below).
 PL='ą|ć|ę|ł|ń|ó|ś|ź|ż|Ą|Ć|Ę|Ł|Ń|Ó|Ś|Ź|Ż'
 hits=$(ls_files \
-  | grep -vE '^(scripts/framework-lint\.sh|scripts/sdd-check\.sh|scripts/tests/|evals/[^/]+/fixtures/|evals/[^/]+/[^/]+/case\.yaml$)' \
+  | grep -vE '^(scripts/framework-lint\.sh|scripts/tests/|evals/[^/]+/fixtures/|evals/[^/]+/[^/]+/case\.yaml$)' \
   | while IFS= read -r f; do [ -f "$f" ] && grep -lE "$PL" "$f" 2>/dev/null; done)
 [ -z "$hits" ] || err "Polish text outside allowed data (rule \"Language\" in context/role.md): $(echo "$hits" | tr '\n' ' ')"
 
