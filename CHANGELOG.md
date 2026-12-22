@@ -5,6 +5,14 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.6.2] - 2026-12-23
+
+### Fixed
+
+- The documents describe the released state: the roadmap (the release branch `main`, autopilot since 2.0.0, the archive
+  step built, the branches that are gone), the commands in `docs/evals.md`, the status of the two autopilot plans, and
+  the missing `v2.3.1` tag ([#21](https://github.com/DanielDrzazga/regent/issues/21)).
+
 ## [2.6.1] - 2026-12-23
 
 ### Fixed
@@ -102,6 +110,8 @@ Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
   changes of other worktrees.
 
 ## [2.3.1] - 2026-12-20
+
+Merged on its own, not tagged: `v2.3.2` is the first tag that holds it.
 
 ### Fixed
 

@@ -91,7 +91,7 @@ other cases are exactly what these cases test.
 
 ```bash
 bash scripts/eval-score.sh run . autopilot-train evals/results/autopilot.json --runs 1
-bash scripts/eval-ab.sh master <branch> propose-train      # the interactive behavior must not get worse
+bash scripts/eval-ab.sh main <branch> propose-train      # the interactive behavior must not get worse
 ```
 
 Results: not yet run — the first run and the `propose-train` A/B of the branch that added them are pending
@@ -110,8 +110,8 @@ The owner's commands (with the token as in [Requirements](#requirements)):
 ```bash
 export CLAUDE_CODE_OAUTH_TOKEN=$(security find-generic-password -s regent-eval -w)
 export EVAL_CLEAN_HOME=1
-bash scripts/eval-ab.sh feat/autopilot feat/autopilot route-s --base-model opus --candidate-model sonnet
-bash scripts/eval-ab.sh feat/autopilot feat/autopilot autopilot-train --runs 1 --base-model opus --candidate-model sonnet
+bash scripts/eval-ab.sh main main route-s --base-model opus --candidate-model sonnet
+bash scripts/eval-ab.sh main main autopilot-train --runs 1 --base-model opus --candidate-model sonnet
 ```
 
 `--base-model` is the model the runner uses today with `model =` empty — the account's default; `opus` stands for it
@@ -192,8 +192,8 @@ Results go to `evals/results/` (ignored by git). `EVAL_KEEP_TRACES=1` keeps each
 One command per eval tag the change touches — the train tag first, the holdout once before merge:
 
 ```bash
-bash scripts/eval-ab.sh master <branch> <tag>
-bash scripts/eval-ab.sh master <branch> <holdout-tag> --runs 1
+bash scripts/eval-ab.sh main <branch> <tag>
+bash scripts/eval-ab.sh main <branch> <holdout-tag> --runs 1
 ```
 
 `verify-diag` baselines recorded before the verify scaffold started from committed change artifacts
