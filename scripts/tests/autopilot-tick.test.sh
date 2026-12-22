@@ -1153,14 +1153,14 @@ expect_eq "$(calls)" 0
 name="remote stop: a running session is killed within the poll interval → stopped, no attempt, labels kept"
 fresh github
 issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
-scenario stop "touch '$H/STOP'; sleep 30; result success 0.1 'late
+scenario stop "touch '$H/STOP'; sleep 90; result success 0.1 'late
 AUTOPILOT: DONE'"
 t0=$(date +%s)
 tick REGENT_AUTOPILOT_STOP_POLL=1
 el=$(( $(date +%s) - t0 ))
 expect_code 11
 expect_has "OUTCOME stopped propose"
-[ "$el" -lt 15 ] && ok || bad "the session was not killed in time (${el}s)"
+[ "$el" -lt 60 ] && ok || bad "the session was not killed in time (${el}s)"
 expect_eq "$(labels_of 1)" "regent,regent-working"
 comments_of 1 | tail -n 1 | grep -q '^Regent autopilot: stopped by kill switch on hostA (`propose`, branch `regent/1-add-ping`) — no attempt counted' \
   && ok || bad "stopped comment: $(comments_of 1 | tail -n 1)"

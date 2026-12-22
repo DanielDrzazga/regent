@@ -615,9 +615,9 @@ expect_has 'warnings=1\)'
 g rm -q "tests/my dir/a b.ts"; g commit -m unspaced
 
 name="drift: .git/index untouched although files are stat-dirty (hooks run it while agents commit)"
-idx_before=$(ls -l --time-style=full-iso "$P/.git/index" 2>/dev/null || stat -f '%m %z' "$P/.git/index")
+idx_before=$(stat -c '%y %s' "$P/.git/index" 2>/dev/null || stat -f '%m %z' "$P/.git/index")
 sleep 1; touch "$P/src/auth/login.ts" "$P/src/other.ts"; run drift add-login
-idx_after=$(ls -l --time-style=full-iso "$P/.git/index" 2>/dev/null || stat -f '%m %z' "$P/.git/index")
+idx_after=$(stat -c '%y %s' "$P/.git/index" 2>/dev/null || stat -f '%m %z' "$P/.git/index")
 [ "$idx_before" = "$idx_after" ] && ok || bad ".git/index rewritten: $idx_before -> $idx_after"
 [ -e "$P/.git/index.lock" ] && bad "index.lock left behind" || ok
 
@@ -776,9 +776,9 @@ name="drift-key: equal keys always gave equal drift lines"
 [ -z "$dk_bad" ] && ok || bad "$dk_bad"
 
 name="drift-key: .git/index untouched although files are stat-dirty"
-idx_before=$(ls -l --time-style=full-iso "$P/.git/index" 2>/dev/null || stat -f '%m %z' "$P/.git/index")
+idx_before=$(stat -c '%y %s' "$P/.git/index" 2>/dev/null || stat -f '%m %z' "$P/.git/index")
 sleep 1; touch "$P/src/other.ts" "$P/tests/my dir/a b.ts"; key add-login >/dev/null; key >/dev/null
-idx_after=$(ls -l --time-style=full-iso "$P/.git/index" 2>/dev/null || stat -f '%m %z' "$P/.git/index")
+idx_after=$(stat -c '%y %s' "$P/.git/index" 2>/dev/null || stat -f '%m %z' "$P/.git/index")
 [ "$idx_before" = "$idx_after" ] && [ ! -e "$P/.git/index.lock" ] && ok || bad ".git/index rewritten: $idx_before -> $idx_after"
 
 name="drift-key: no Affected Files — the whole repo except ai/"; fresh
