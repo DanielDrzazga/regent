@@ -293,7 +293,7 @@ bu_lib=$(awk '
 if [ -z "$bu_doc" ]; then err "$BUDGET_DOC: no table under '## Subagent budget' — the budget lint has nothing to compare"
 elif [ -z "$bu_lib" ]; then err "$STAGE_LIB: no BUDGET rows between the budget-table:begin / budget-table:end markers"
 elif [ "$bu_doc" != "$bu_lib" ]; then
-  err "subagent budget: $STAGE_LIB (BUDGET) differs from $BUDGET_DOC (Subagent budget) — size, command, ceiling:$(printf '\n%s' "$(diff <(printf '%s\n' "$bu_doc") <(printf '%s\n' "$bu_lib") | grep '^[<>]' | sed "s|^<|  $BUDGET_DOC:|; s|^>|  $STAGE_LIB:|")")"
+  err "subagent budget: $STAGE_LIB (BUDGET) differs from $BUDGET_DOC (Subagent budget) — size, command, ceiling:$(printf '\n%s' "$(diff -U 0 <(printf '%s\n' "$bu_doc") <(printf '%s\n' "$bu_lib") | sed 1,2d | grep '^[-+]' | sed "s|^-|  $BUDGET_DOC: |; s|^+|  $STAGE_LIB: |")")"
 fi
 
 # --- 6. Retired names do not come back -----------------------------------------------------

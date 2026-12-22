@@ -864,5 +864,11 @@ conf "limits.weekly_expire = step" "limits.weekly_expire_stop = 80"; run "$NOW" 
 reset_state; run "$NOW" doctor; expect_has "the weekly reset is unknown"
 conf; run "$NOW" doctor; expect_not "weekly_expire"
 
+name="probe: claude and its watchdog run in a subshell — a watchdog killed at once never runs the tick's EXIT trap"
+reset_state; conf; rm -f "$T/stream.jsonl"; echo 1 > "$T/claude.exit"
+lim "$NOW" window 'wait() { [ "$BASH_SUBSHELL" -gt 0 ] || echo TOP-LEVEL-WAIT; builtin wait "$@"; }; limits_probe'
+expect_has "INFO probe failed"; expect_not "TOP-LEVEL-WAIT"
+rm -f "$T/claude.exit"
+
 echo "autopilot-limits.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

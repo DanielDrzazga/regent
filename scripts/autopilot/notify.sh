@@ -57,22 +57,26 @@ notify_park() {
   # a process group of its own (setsid) lets the watchdog end the grandchildren too; its pid file says the group
   pf=$(mktemp "${TMPDIR:-/tmp}/regent-notify.XXXXXX" 2>/dev/null) || pf=""
   sc=(); [ -z "$pf" ] || { sc=(sh -c 'echo $$ > "$1"; shift; exec "$@"' regent-notify "$pf"); command -v setsid >/dev/null 2>&1 && { sc=(setsid "${sc[@]}"); grp=1; }; }
-  # the command runs in the background with nothing attached, a watchdog beside it ends it at the time limit
-  _noenv ${sc[@]+"${sc[@]}"} env "REGENT_NOTIFY_KEY=$key" "REGENT_NOTIFY_STEP=$step" "REGENT_NOTIFY_OUTCOME=$kind" \
-    "REGENT_NOTIFY_REASON=$reason" "REGENT_NOTIFY_URL=$url" "REGENT_NOTIFY_TODO=${ATTN_TODO:--}" \
-    "REGENT_NOTIFY_PROJECT=$(basename "$(pwd)")" "REGENT_NOTIFY_HOST=${AP_HOST:-host}" \
-    "${run[@]}" "$key" "$step" "$kind" "$reason" "$url" < /dev/null > /dev/null 2>&1 &
-  pid=$!
+  # the command runs in the background with nothing attached, a watchdog beside it ends it at the time limit. In a
+  # subshell without an EXIT trap: a watchdog killed before it set its TERM trap cannot run the tick's (lock, TICK_TMP)
   (
-    trap 'kill "$s" 2>/dev/null; exit 0' TERM
-    sleep "$secs" & s=$!
-    wait "$s"
-    _notify_stop "$pid" "$pf" "$grp"
-  ) < /dev/null > /dev/null 2>&1 &
-  wd=$!
-  wait "$pid" 2>/dev/null || rc=$?
-  kill -TERM "$wd" 2>/dev/null
-  wait "$wd" 2>/dev/null
+    _noenv ${sc[@]+"${sc[@]}"} env "REGENT_NOTIFY_KEY=$key" "REGENT_NOTIFY_STEP=$step" "REGENT_NOTIFY_OUTCOME=$kind" \
+      "REGENT_NOTIFY_REASON=$reason" "REGENT_NOTIFY_URL=$url" "REGENT_NOTIFY_TODO=${ATTN_TODO:--}" \
+      "REGENT_NOTIFY_PROJECT=$(basename "$(pwd)")" "REGENT_NOTIFY_HOST=${AP_HOST:-host}" \
+      "${run[@]}" "$key" "$step" "$kind" "$reason" "$url" < /dev/null > /dev/null 2>&1 &
+    pid=$!
+    (
+      trap 'kill "$s" 2>/dev/null; exit 0' TERM
+      sleep "$secs" & s=$!
+      wait "$s"
+      _notify_stop "$pid" "$pf" "$grp"
+    ) < /dev/null > /dev/null 2>&1 &
+    wd=$!
+    rc=0; wait "$pid" 2>/dev/null || rc=$?
+    kill -TERM "$wd" 2>/dev/null
+    wait "$wd" 2>/dev/null
+    exit "$rc"
+  ) || rc=$?
   [ -z "$pf" ] || rm -f "$pf"
   if [ "$rc" -eq 0 ]; then res=ok
   elif [ "$rc" -eq 143 ]; then res=timeout

@@ -101,6 +101,13 @@ expect_has "CWD=$P"
 expect_has "STDIN=[]"
 expect_has "STDIN_TTY=no"
 
+name="the command and its watchdog run in a subshell — a watchdog killed at once never runs the tick's EXIT trap"
+reset; conf "notify.command = $T/recorder.sh"
+ENVX="RECORD_EXIT=7"
+run 'wait() { [ "$BASH_SUBSHELL" -gt 0 ] || echo TOP-LEVEL-WAIT; builtin wait "$@"; }; notify_park 7 needs-human apply "why" https://example.test/7; echo rc=$?'
+ENVX=""
+expect_has "rc=0"; expect_has "(exit 7)"; expect_not "TOP-LEVEL-WAIT"
+
 name="a program alone (a bare path, no shell syntax) gets the five arguments without \"\$@\""
 reset; conf "notify.command = $T/recorder.sh"
 run 'ATTN_TODO="t"; notify_park 7 needs-human apply "which db?" https://example.test/7; echo rc=$?'

@@ -259,7 +259,8 @@ _audit_verify() {
   if cmp -s "$d/mr.sum" "$d/log.sum"; then echo "OK the MR's summary matches the log"
   else
     echo "MISMATCH the MR's summary differs from the log"
-    diff "$d/mr.sum" "$d/log.sum" | sed -n -e 's/^< /  MR:  /p' -e 's/^> /  log: /p'
+    # -U 0, not the default format: BusyBox diff writes only the unified one; its first two lines name the files
+    diff -U 0 "$d/mr.sum" "$d/log.sum" | sed -n -e '1,2d' -e 's/^-/  MR:  /p' -e 's/^+/  log: /p'
     rc=1
   fi
   return "$rc"

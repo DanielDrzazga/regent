@@ -178,6 +178,25 @@ out=$(cd "$P" && REGENT_TRANSCRIPTS="$T/trx dir" "$BASH" "$USAGE" --cache "$T/ca
 expect_code 0; expect_has '| Output tokens | 2600 |'
 [ "$out" = "$want" ] && ok || bad "output differs from the run without a space"
 
+name="cache: ls -t that puts an older file first (BusyBox: whole seconds) hides no changed session or subagent"
+LS="$T/ls"; XL="$T/trx-ls"; CL="$T/cache-ls"; mkdir -p "$LS" "$XL/n1/subagents"
+# a fake ls -t: by name, whatever the times
+printf '#!/bin/sh\n[ "$1" = -t ] && shift\nfor f in "$1"/*; do echo "$(basename "$f")"; done\n' > "$LS/ls"; chmod +x "$LS/ls"
+lsrun() { out=$(cd "$P" && PATH="$LS:$PATH" REGENT_TRANSCRIPTS="$XL" "$BASH" "$USAGE" --cache "$CL" --tsv 2>&1); }
+for s in a1 n1; do
+  printf '{"promptId":"%s","type":"user","message":{"role":"user","content":"<command-name>/regent:apply</command-name>\\n<command-args>add-login</command-args>"},"timestamp":"2026-11-10T10:00:00.000Z"}\n' "p-$s" > "$XL/$s.jsonl"
+  asst "msg_$s" claude-opus-5-5 2026-11-10T10:01:00.000Z high 0 0 0 0 100 >> "$XL/$s.jsonl"
+done
+echo '{}' > "$XL/n1/subagents/agent-a.jsonl"; echo '{}' > "$XL/n1/subagents/agent-b.jsonl"
+touch -t 202611100900 "$XL"/*.jsonl "$XL"/n1/subagents/*.jsonl
+lsrun
+asst msg_n2 claude-opus-5-5 2026-11-10T10:02:00.000Z high 0 0 0 0 23 >> "$XL/n1.jsonl"; touch -t 203001010000 "$XL/n1.jsonl"
+lsrun; printf '%s\n' "$out" | grep '^M.n1:' | grep -q '	123	' && ok || bad "the appended message of n1 is missing"
+touch -t 202611100900 "$XL/n1.jsonl"
+printf '{"promptId":"p-n1","isSidechain":true,"type":"user","message":{"role":"user","content":"T"},"timestamp":"2026-11-10T10:03:00.000Z"}\n' >> "$XL/n1/subagents/agent-b.jsonl"
+asst msg_sb claude-sonnet-5-5 2026-11-10T10:04:00.000Z medium 0 0 0 0 77 >> "$XL/n1/subagents/agent-b.jsonl"; touch -t 203001010000 "$XL/n1/subagents/agent-b.jsonl"
+lsrun; printf '%s\n' "$out" | grep '^M.n1:.*sonnet' | grep -q '	77	' && ok || bad "the subagent's message of n1 is missing"
+
 # --- incremental parse: only what was appended is read, with the result of a parse from the start -------
 # A fresh transcript directory; cache "inc" follows it parse by parse, cache "full" is thrown away before
 # every parse — both must print the same records and hold the same <session>.tsv.

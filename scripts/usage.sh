@@ -447,24 +447,26 @@ parse_changed() {
   # Bash). Guarded by a count — bash 3.2 with set -u fails on "${a[@]}" of an empty array.
   changed=()
   # Per directory, with a stamp of its own — the project's keeps $cache/.stamp, the others $cache/.stamps/<name>:
-  # one stamp for all would stop the listing of an old directory at the first file newer than the last parse.
+  # one stamp for all would skip the sessions of a directory seen for the first time.
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
     if [ "$dir" = "$OWN" ]; then stamp="$cache/.stamp"; else stamp="$cache/.stamps/${dir##*/}"; fi
-    # newest first: stop at the first session older than the last parse (one ls instead of a stat per file).
-    # Stop only when the stamp is strictly newer: bash 3.2 (macOS /bin/bash) compares whole seconds, so a
+    # Every session, not up to the first one older than the last parse: ls -t of BusyBox sorts by whole seconds, so a
+    # newer file of the same second can come after an older one (-nt is a builtin: no process per file).
+    # Skip only when the stamp is strictly newer: bash 3.2 (macOS /bin/bash) compares whole seconds, so a
     # session written in the same second as the last parse counts as changed and is looked at again.
     for n in $(ls -t "$dir" 2>/dev/null | grep '\.jsonl$'); do
-      [ -f "$stamp" ] && [ "$stamp" -nt "$dir/$n" ] && break
+      [ -f "$stamp" ] && [ "$stamp" -nt "$dir/$n" ] && continue
       changed+=("$dir/$n")
     done
-    # a running subagent writes only its own file — check the newest one of the latest sessions
+    # a running subagent writes only its own file — check those of the latest sessions
     if [ -f "$stamp" ]; then
       for n in $(ls -t "$dir" 2>/dev/null | grep '\.jsonl$' | head -n 5); do
         d="$dir/${n%.jsonl}/subagents"
         [ -d "$d" ] || continue
-        s=$(ls -t "$d" | grep '\.jsonl$' | head -n 1)
-        [ -n "$s" ] && [ ! "$stamp" -nt "$d/$s" ] && changed+=("$dir/$n")
+        for s in "$d"/*.jsonl; do
+          [ -f "$s" ] && [ ! "$stamp" -nt "$s" ] && { changed+=("$dir/$n"); break; }
+        done
       done
     fi
   done <<EOF_DIRS

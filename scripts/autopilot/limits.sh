@@ -495,7 +495,7 @@ limits_snapshot_from_stream() {
 }
 
 limits_probe() {
-  local u out log pid watchdog result cost sid st t=${REGENT_AUTOPILOT_PROBE_TIMEOUT:-120}
+  local u out log result cost sid st t=${REGENT_AUTOPILOT_PROBE_TIMEOUT:-120}
   # fresh, unless an expiring window needs a younger reading: a 15 min old one says little about the last 30 min
   if limits_snapshot_fresh; then
     { [ "${CFG_LIMITS_EXPIRE:-off}" != off ] && _expire_near; } \
@@ -507,15 +507,19 @@ limits_probe() {
   command -v claude >/dev/null 2>&1 || { echo "INFO probe skipped: claude not on PATH"; return 0; }
   mkdir -p "$AP_HOME" || return 0
   out="$AP_HOME/probe.jsonl"; log="$AP_HOME/probe.log"
-  # the env of a step: no API key (the subscription's limits are the point), no tracker secrets
-  env -u ANTHROPIC_API_KEY -u REGENT_TRACKER_TOKEN -u REGENT_TRELLO_KEY -u REGENT_JIRA_EMAIL \
-    claude -p "Reply: ok" --model haiku --output-format stream-json --verbose --max-turns 1 --tools "" \
-    --setting-sources "" < /dev/null > "$out" 2> "$log" &
-  pid=$!
-  ( trap 'kill "${sp:-}" 2>/dev/null; exit 0' TERM; sleep "$t" & sp=$!; wait "$sp"; kill "$pid" 2>/dev/null ) &
-  watchdog=$!
-  wait "$pid" 2>/dev/null
-  kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
+  # the env of a step: no API key (the subscription's limits are the point), no tracker secrets.
+  # In a subshell, as run_session (step.sh): it has no EXIT trap, so a watchdog killed before it set its own TERM trap
+  # (claude ended at once) cannot run the tick's one, which removes the project's lock and TICK_TMP
+  (
+    env -u ANTHROPIC_API_KEY -u REGENT_TRACKER_TOKEN -u REGENT_TRELLO_KEY -u REGENT_JIRA_EMAIL \
+      claude -p "Reply: ok" --model haiku --output-format stream-json --verbose --max-turns 1 --tools "" \
+      --setting-sources "" < /dev/null > "$out" 2> "$log" &
+    pid=$!
+    ( trap 'kill "${sp:-}" 2>/dev/null; exit 0' TERM; sleep "$t" & sp=$!; wait "$sp"; kill "$pid" 2>/dev/null ) &
+    watchdog=$!
+    wait "$pid" 2>/dev/null
+    kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
+  )
   limits_snapshot_from_stream "$out"
   result=$(jq -R -r 'fromjson? | select(type == "object" and .type == "result")
                      | "\(.total_cost_usd // 0) \(.session_id // "-")"' "$out" 2>/dev/null | tail -n 1)

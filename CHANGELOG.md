@@ -5,6 +5,18 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.4.1] - 2026-12-22
+
+### Fixed
+
+- **Autopilot: a tick could lose its lock and temporary directory.** When the limits probe or `notify.command` ended at
+  once, its watchdog, killed before it had set its own trap, could run the tick's cleanup: the tick failed and the
+  project's lock was gone. Both now run in a subshell without that cleanup, as the sessions do.
+- **`autopilot.sh audit verify` with BusyBox (Alpine)** names the differing lines again: its `diff` writes only the
+  unified format.
+- **Usage statistics with BusyBox (Alpine).** `ls -t` sorts by whole seconds there, so a session written in the same
+  second as an older one could be left out of `usage.sh`; every session is now compared with the last parse.
+
 ## [2.4.0] - 2026-12-22
 
 ### Added
