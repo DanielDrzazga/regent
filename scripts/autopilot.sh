@@ -1015,8 +1015,8 @@ _doctor_type() {
 # _doctor_routing: the model routing keys that are set (docs/autopilot.md#model-routing) — none: routing off
 _doctor_routing() {
   local k n v set=""
-  for k in model.S model.M model.L model.propose model.apply model.verify model.rework \
-           effort.S effort.M effort.L effort.propose effort.apply effort.verify effort.rework; do
+  for k in model.S model.M model.L model.propose model.apply model.verify model.rework model.archive \
+           effort.S effort.M effort.L effort.propose effort.apply effort.verify effort.rework effort.archive; do
     n=CFG_$(printf '%s' "$k" | tr 'a-z.-' 'A-Z__'); v=${!n:-}
     [ -z "$v" ] || set="$set, $k = $v"
   done

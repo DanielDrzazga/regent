@@ -5,6 +5,15 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.11.0] - 2026-12-23
+
+### Added
+
+- **`model.archive` / `effort.archive`** in `ai/autopilot.conf` — a route for the archive session, empty by default like
+  the other route keys; the size keys still do not apply to it. The A/B of `model.apply` and `model.archive`, with its
+  commands and its decision rule, is in [docs/evals.md](docs/evals.md#routes-per-step-apply-and-archive); it has not run
+  yet ([#17](https://github.com/DanielDrzazga/regent/issues/17)).
+
 ## [2.10.0] - 2026-12-23
 
 ### Added

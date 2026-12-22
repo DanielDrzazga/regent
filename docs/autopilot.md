@@ -1403,19 +1403,19 @@ factor 1.0, past limits.weekly_stop up to 99%)`. The [morning report](#the-morni
 
 Every session runs on `model` / `effort` from the config, else the account's default for the main session; each
 agent keeps its own `model:` / `effort:` (`agents/*.md`). Model routing picks the model and effort of a session by
-the change's size and the step. It is **off by default**: all 14 keys are empty, and with every one of them empty the
+the change's size and the step. It is **off by default**: all 16 keys are empty, and with every one of them empty the
 `claude` command line is exactly what it is without them.
 
 | Keys | Meaning |
 | ---- | ------- |
 | `model.S`, `model.M`, `model.L` | per size of the change: the size its estimate used (`Size:` of tasks.md, else the `size:*` label, else M) |
-| `model.propose`, `model.apply`, `model.verify`, `model.rework` | per step; `model.apply` also for a [sync session](#staying-current) (`conflicts = session`: the apply profile) |
-| `effort.<S\|M\|L>`, `effort.<propose\|apply\|verify\|rework>` | the same seven for `--effort`: empty, or `low`, `medium`, `high`, `xhigh`, `max` (the values of `claude --help`; the base `effort` key takes the same) |
+| `model.propose`, `model.apply`, `model.verify`, `model.rework`, `model.archive` | per step; `model.apply` also for a [sync session](#staying-current) (`conflicts = session`: the apply profile); `model.archive` for the [archive](#archive) session (`archive = in-mr` or `mr`) |
+| `effort.<S\|M\|L>`, `effort.<propose\|apply\|verify\|rework\|archive>` | the same eight for `--effort`: empty, or `low`, `medium`, `high`, `xhigh`, `max` (the values of `claude --help`; the base `effort` key takes the same) |
 
 **Resolution.** For each of model and effort the first key that is set: the step key, then the size key, then
 `model` / `effort`, else no flag. The step key wins because "verify always on the strong model" is a quality rule,
-"S on the cheaper model" a cost rule. The [archive](#archive) session (`archive = in-mr` or `mr`: no `model.archive` key) and the dependency-update
-[chore](#idle-chores) take only `model` / `effort`; [triage](#triage) keeps `triage.model`, the probe haiku. A tick
+"S on the cheaper model" a cost rule. The archive session takes its step key but no size key, the dependency-update
+[chore](#idle-chores) only `model` / `effort`; [triage](#triage) keeps `triage.model`, the probe haiku. A tick
 passes the pick's size to the step (`step --size`); a `step` by hand without `--size` takes the `Size:` of tasks.md,
 else M — the route and the estimate refer to the same size.
 
@@ -1432,7 +1432,8 @@ pick ran on.
 **The A/B first.** No route is a default, and none should be set without the A/B of
 [docs/evals.md](evals.md#model-routing-ab): `eval-ab.sh … --base-model <m> --candidate-model <m>` on the tag
 `route-s` (one unattended S cycle) and on `autopilot-train`. A `keep` on `route-s` and no case dropping from 1.00 on
-`autopilot-train` is the evidence for `model.S = sonnet`; effort routes are unmeasured (the eval case has no effort
+`autopilot-train` is the evidence for `model.S = sonnet`; `model.apply` and `model.archive` have
+[an A/B of their own](evals.md#routes-per-step-apply-and-archive); effort routes are unmeasured (the eval case has no effort
 field).
 
 **Estimates by model.** [`autopilot.sh estimates`](#calibrating-the-estimates) groups by command, size and model; a
@@ -2325,7 +2326,7 @@ and `rework.max_rounds` (a whole number ≥ 1), `rework.comments` (threads, all)
 merge) and `conflicts` (park, session) — [staying current](#staying-current); `archive` (off, mr, in-mr) —
 [archive](#archive); `split` (off, propose, auto) — [large issues](#large-issues);
 `effort` and the [model routing](#model-routing) keys `effort.<S|M|L|propose|apply|verify|rework>` (empty, low, medium,
-high, xhigh, max), `model.<S|M|L|propose|apply|verify|rework>` (any text; all 14 empty by default);
+high, xhigh, max), `model.<S|M|L|propose|apply|verify|rework|archive>` (any text; all 16 empty by default);
 `notify.command` (any text; empty = off — [notifications](#notifications)), `idle.chores` (a comma list of stale, dependency-update; may be empty) and `idle.every_days` (a whole number ≥ 1) —
 [idle chores](#idle-chores); `status.todo`, `status.working` (default `Doing,In Progress`), `status.review` (default
 `Review,In Review,Code Review`) and `status.parked` (default `Blocked,On Hold`): empty, `off`, or a comma list of ids or
