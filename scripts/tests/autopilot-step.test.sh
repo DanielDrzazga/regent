@@ -724,6 +724,36 @@ step T-73 t-73-park --issue "$T/issue.md"
 expect_code 3; expect_has "OUTCOME needs-human propose "
 r=$(report_of); out=$(cat "$r" 2>/dev/null); expect_not "denials = warn"
 
+# a question outranks the denied calls: the report opens with it, the calls follow (#12)
+QTEXT='Some findings.
+
+## NEEDS HUMAN
+1. Which route? — recommended: A; alternative: B
+
+AUTOPILOT: NEEDS HUMAN'
+for mode in park warn; do
+  name="denials = $mode: a session that ends with a NEEDS HUMAN section → its question first, the denied calls below"
+  conf "denials = $mode"
+  scenario "deniedq$mode" "mkchange \"\$C\" Approved 0 1; result success 0.2 '$QTEXT' '$DENIED'"
+  step "T-175$mode" "t-175-$mode" --issue "$T/issue.md"
+  expect_code 3; expect_has "OUTCOME needs-human propose "
+  r=$(report_of); out=$(cat "$r" 2>/dev/null)
+  [ "$(head -n 1 "$r" 2>/dev/null)" = "## NEEDS HUMAN" ] && ok || bad "the report does not open with the question"
+  expect_has "1. Which route? — recommended: A"; expect_not "needed tools outside"
+  [ "$(grep -c 'curl https://example.invalid' "$r" 2>/dev/null)" = 1 ] && ok || bad "the denied call is not listed once"
+done
+conf
+name="calls denied, the last line NEEDS HUMAN without a section → the denied tools"
+scenario deniednosec "mkchange \"\$C\" Approved 0 1; result success 0.2 'I could not run it.
+AUTOPILOT: NEEDS HUMAN' '$DENIED'"
+step T-176 t-176-nosec --issue "$T/issue.md"
+expect_code 3; r=$(report_of); out=$(cat "$r" 2>/dev/null); expect_has "needed tools outside"
+name="calls denied, the last line FAILED → the denied tools"
+scenario deniedfailed "result success 0.2 'Red tests.
+AUTOPILOT: FAILED' '$DENIED'"
+step T-177 t-177-failed --issue "$T/issue.md"
+expect_code 3; r=$(report_of); out=$(cat "$r" 2>/dev/null); expect_has "needed tools outside"
+
 # files git ignores (info/exclude is shared by every worktree of the project)
 printf '%s\n' .env.local .env.cache dist/ >> "$P/.git/info/exclude"
 name="an ignored .env.local written through Bash → needs-human naming it (protected_paths), marked as ignored"
