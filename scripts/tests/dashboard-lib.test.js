@@ -1555,6 +1555,10 @@ test("autopilotStrip: the state, the meters, the snapshot, the last tick, every 
   h = lib.autopilotStrip(apData({ snap: Object.assign(apData().snap, { h5: 70, d7: 80 }), budget: Object.assign(apData().budget, { h5: 15 }) }), AP_NOW, false, 0);
   assert.ok(h.includes('<div class="ap-m warn"') && h.includes('<div class="ap-m bad"') && h.includes('<p class="ap-spend bad"'));
   assert.ok(lib.autopilotStrip(apData({ lock: ["h", AP_W[0]] }), AP_W[0] + 60, false, 0).startsWith('<section class="ap work run"'));
+  // the expiring weekly window: until its reset, never from an old snapshot
+  const wk = (o) => lib.autopilotStrip(apData({ snap: Object.assign(apData().snap, { d7: 90, d7stop: 99, d7r: AP_NOW + 3600, d7x: "step" }, o) }), AP_NOW, false, 0);
+  assert.ok(wk({}).includes("Expiring weekly window open until 13:00</p>"));
+  for (const o of [{ d7x: undefined }, { at: AP_NOW - 3600 }, { d7r: AP_NOW - 60 }]) assert.ok(!wk(o).includes("Expiring weekly window"));
   // a ledger without a snapshot: the account's use is unknown, not zero
   h = lib.autopilotStrip(apData({ snap: null }), AP_NOW, false, 0);
   assert.ok(h.includes('<p class="ap-acct old"') && h.includes("Account use unknown: no rate-limit snapshot yet"));

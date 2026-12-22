@@ -7,7 +7,7 @@
 # regent-approved with the draft MR), "Delivered" (the MRs of the window's deliver steps), "In progress"
 # (regent-working; for an issue this host did not pick in the window, at most 10 per report, one `comments`
 # call adds what another host last said on it: ` — on <host>: <line> (<created>)`, select.sh host_last), "Failed" (regent-failed with the reason; ticks that ended with exit 2), "Spend" (the window, the
-# 5 h and 7 day ledger sums at the window's end against the budgets), "Limits" (ticks blocked by limits and for how
+# 5 h and 7 day ledger sums at the window's end against the budgets, the steps picked in the expiring weekly window), "Limits" (ticks blocked by limits and for how
 # long), "Next" (the runnable queue and its estimate). A window without activity (no step picked, no tick blocked or
 # failed, no spend) is one line. A window belongs to the day it starts on (22:00-07:00 of the 16th → the 16th).
 #
@@ -238,6 +238,14 @@ _limits_lines() {
     }'
 }
 
+# _weekly_expire_lines: the steps picked in the expiring weekly window (weekly_expire= of the PICK lines, limits.sh);
+# nothing when none
+_weekly_expire_lines() {
+  LC_ALL=C awk '
+    $2 == "PICK" { for (i = 5; i <= NF; i++) if ($i ~ /^weekly_expire=/) { n++; if ($i ~ /=step$/) p++; l = l (l == "" ? "" : ", ") $3 " " $4 } }
+    END { if (n) printf "- %d step%s in the expiring weekly window (%d past limits.weekly_stop): %s\n", n, (n == 1 ? "" : "s"), p, l }'
+}
+
 # _spend_lines <project> <start> <end> <ref>: the project's spend in [start, end) and its sessions; the ledger's 5 h
 # and 7 day sums at <ref> (every project, as the limits count them) against the budgets; ACTIVE when a session ran.
 # The ledger through _ledger_read (limits.sh): a prune in flight too; a window older than the keep days sees the
@@ -321,7 +329,7 @@ EOF
 
   act=0
   printf '%s\n' "$sec_spend" | grep -qx ACTIVE && act=1
-  sec_spend=$(printf '%s\n' "$sec_spend" | grep -vx ACTIVE)
+  sec_spend=$(printf '%s\n' "$sec_spend" | grep -vx ACTIVE; printf '%s\n' "$ticks" | _weekly_expire_lines)
   printf '%s\n' "$ticks" | awk '$2 == "TICK" && ($3 == 2 || $3 == 12 || $0 !~ / picked=- /) { f = 1 } END { exit !f }' && act=1
 
   # the queue and its estimate (select.sh's queue on the same list)

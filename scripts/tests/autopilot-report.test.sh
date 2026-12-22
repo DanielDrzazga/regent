@@ -198,6 +198,15 @@ expect_eq "$(section Spend)" '- this window: $3.76 in 2 sessions
 expect_eq "$(section Limits)" '- 2 ticks blocked by limits, for ≈ 0h 45min — `autopilot.sh limits` shows the reason'
 # the queue: #4 in flight (no proposal on disk: its whole M cycle 4 + 6 × 1.5 + 3) and #7 new (S: 2 + 3 × 1.5 + 2)
 expect_eq "$(section Next)" '- 2 issues runnable — est $24.50 to finish (a new issue: its whole cycle; one in flight: the steps it has left)'
+
+name="Spend lists the steps picked in the expiring weekly window"
+fresh
+night
+tl 17T04:00:00 "PICK 4 apply est=1.50 remaining=9.00 size=M type=feature autonomy=mr max_size=M weekly_expire=fit model=sonnet"
+tl 17T04:15:00 "PICK 7 verify est=2.00 remaining=9.00 size=S type=feature autonomy=mr max_size=M expire=fit weekly_expire=step"
+run "$NOW" report
+expect_code 0
+expect_eq "$(section Spend | tail -n 1)" '- 2 steps in the expiring weekly window (1 past limits.weekly_stop): 4 apply, 7 verify'
 expect_not "Foreign"
 expect_not "#9"
 expect_eq "$(grep -c '^CALL GET https://api.github.com/repos/acme/app/issues$' "$LOG")" 1

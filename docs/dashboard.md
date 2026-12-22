@@ -409,7 +409,9 @@ object carries its path (`"conf"`) and the strip names it.
   weekly use of the rate-limit snapshot (`~/.cache/regent/limits.json`, your own sessions included), each with the
   time it resets and a mark at autopilot's stop (`limits.five_hour_stop`, `limits.weekly_stop`); ochre from 80 % of the
   stop, red pencil at it. A window whose reset passed after the read shows `? · reset HH:MM passed`, muted — the
-  snapshot's use belonged to the window before. Under them how old the snapshot is (meters muted past 15 minutes). Without a snapshot one
+  snapshot's use belonged to the window before. While the [expiring weekly
+  window](autopilot.md#the-expiring-weekly-window) is open, the weekly mark is the stop in force and a line says
+  *Expiring weekly window open until HH:MM*. Under them how old the snapshot is (meters muted past 15 minutes). Without a snapshot one
   line says *Account use unknown* instead of a zero. The snapshot comes from [the status line](statusline.md) of a CLI
   session or a tick's probe.
 - **Autopilot's own spend**, one line under the meters: the ledger's spend in the last 5 hours and 7 days (its ticks

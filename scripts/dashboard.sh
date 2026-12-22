@@ -1234,7 +1234,8 @@ index_update() {
 #   E ok error enabled autonomy mode window days outside phase wstart wend — the config (ok 0: the first ERROR line)
 #   S text — the kill switch is set (the first line of STOP)       K host epoch — a tick holds the project's lock
 #   B spent5h spent7d budget5h budget7d remaining reason until    W change — a worktree of autopilot on this host
-#   N written five_hour.used resets five_hour_stop seven_day.used resets weekly_stop — the rate-limit snapshot
+#   N written five_hour.used resets five_hour_stop seven_day.used resets weekly_stop expiring — the rate-limit snapshot
+#     (expiring: fit | step while the expiring weekly window is open, weekly_stop then the stop in force; else empty)
 #   L time line — a ticks.log line of this project (the last 20)  Y key change step est epoch — shadow state.tsv
 #   Z epoch date window line — a shadow.log line
 #   H at qat idle — human.tsv's header (when the snapshot was written, the last queue, 1 = nothing else to run)
@@ -1267,12 +1268,16 @@ autopilot_records() {
       "$CFG_SCHEDULE_DAYS" "$CFG_SCHEDULE_OUTSIDE" "$phase" "${wb% *}" "${wb#* }"
     # the stop of the phase a tick would run in: off (outside the window, no reduced work) waits for the window's own
     lp=$phase; [ "$lp" = off ] && lp=window
-    AUTOPILOT_PHASE=$lp limits_check
+    # inside the window with what only a tick may do (limits.expire, limits.weekly_expire = step)
+    xt=""; [ "$phase" = window ] && xt=1
+    AUTOPILOT_PHASE=$lp REGENT_AUTOPILOT_EXPIRE=$xt limits_check
     set -- $(_ledger_sums)
     _budgets
     printf 'B\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$B5" "$B7" "$LIMITS_REMAINING" "$LIMITS_REASON" "$LIMITS_UNTIL"
-    _snap_read && printf 'N\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$SNAP_WRITTEN" "$SNAP_FH_USED" "$SNAP_FH_RESET" \
-      "$CFG_LIMITS_FIVE_HOUR_STOP" "$SNAP_SD_USED" "$SNAP_SD_RESET" "$CFG_LIMITS_WEEKLY_STOP"
+    wx=""
+    AUTOPILOT_PHASE=$lp REGENT_AUTOPILOT_EXPIRE=$xt limits_weekly_expiring && [ "$phase" != off ] && wx=$CFG_LIMITS_WEEKLY_EXPIRE
+    _snap_read && printf 'N\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$SNAP_WRITTEN" "$SNAP_FH_USED" "$SNAP_FH_RESET" \
+      "$CFG_LIMITS_FIVE_HOUR_STOP" "$SNAP_SD_USED" "$SNAP_SD_RESET" "$WEEKLY_STOP" "$wx"
   else
     printf 'E\t0\t%s\n' "$(config_load | head -n 1 | tr '\t' ' ')"
   fi
@@ -1311,7 +1316,7 @@ $1 == "S" { stop = q(clean($2)); next }
 $1 == "K" { lock = sprintf("[%s,%d]", q(clean($2)), int0($3)); next }
 $1 == "W" { wt = wt (wt == "" ? "" : ",") q($2); next }
 $1 == "B" { bud = sprintf("{\"h5\":%.2f,\"d7\":%.2f,\"b5\":%.2f,\"b7\":%.2f,\"left\":%.2f,\"reason\":%s,\"until\":%d}", num($2), num($3), num($4), num($5), num($6), q($7), int0($8)); next }
-$1 == "N" { snap = sprintf("{\"at\":%d,\"h5\":%s,\"h5r\":%d,\"h5stop\":%d,\"d7\":%s,\"d7r\":%d,\"d7stop\":%d}", int0($2), ($3 == "" ? "null" : num($3)), int0($4), int0($5), ($6 == "" ? "null" : num($6)), int0($7), int0($8)); next }
+$1 == "N" { snap = sprintf("{\"at\":%d,\"h5\":%s,\"h5r\":%d,\"h5stop\":%d,\"d7\":%s,\"d7r\":%d,\"d7stop\":%d%s}", int0($2), ($3 == "" ? "null" : num($3)), int0($4), int0($5), ($6 == "" ? "null" : num($6)), int0($7), int0($8), ($9 == "" ? "" : ",\"d7x\":" q($9))); next }
 $1 == "L" { tk = tk (tk == "" ? "" : ",") "[" q(clean($2)) "," q(clean($3)) "]"; next }
 $1 == "H" { hu = sprintf("\"at\":%d,\"qat\":%d,\"idle\":%d", int0($2), int0($3), (int0($4) ? 1 : 0)); next }
 $1 == "I" {

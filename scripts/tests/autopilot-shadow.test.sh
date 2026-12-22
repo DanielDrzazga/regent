@@ -548,6 +548,19 @@ expect_not "expire="
 ap shadow-report
 expect_has "  expiring: 0 picks (fit 0, step 0)"
 
+# ================================================================== the expiring weekly window (limits.weekly_expire)
+name="shadow, weekly step at 90 %: PICK … weekly_expire=step, counted by shadow-report apart from expiring:"
+fresh "limits.weekly_expire = step"
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+printf '{"written":%s,"five_hour":{"used_percentage":10,"resets_at":%s},"seven_day":{"used_percentage":90,"resets_at":%s}}\n' \
+  "$((NOW - 60))" "$((NOW + 10800))" "$((NOW + 3600))" > "$S/limits.json"
+ap tick
+expect_code 0
+expect_has "max_size=M weekly_expire=step"
+ap shadow-report
+expect_has "  expiring week: 1 picks (fit 0, step 1)"
+expect_not "  expiring: "
+
 name="the token never reaches the output"
 grep -rqF tok-SECRET "$T"/s*/curl.log "$T"/s*/aphome 2>/dev/null && bad "token in a log" || ok
 

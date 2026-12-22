@@ -25,7 +25,9 @@
 #            AUTOPILOT_PHASE=outside with reduced. Then the limits
 #            (scripts/autopilot/limits.sh): a probe when the snapshot is stale, the USD the next step may cost (with
 #            limits.expire, the expiring window's factor 1.0 and, with step, one step per five-hour reset past the
-#            five-hour stop: the marker expire.used is written after the pick, before the step).
+#            five-hour stop: the marker expire.used is written after the pick, before the step; with
+#            limits.weekly_expire the same factor before the weekly reset and, with step, limits.weekly_expire_stop in
+#            place of limits.weekly_stop).
 #            Then the queue (an issue whose Blocked by lines name an open issue waits: scripts/autopilot/queue.sh;
 #            with nothing runnable, an idle chore of idle.chores) and the choice (`PICK …` / `SKIP …` lines; at $0 only the runner's free steps), the
 #            claim of a new issue, the step, and its outcome on the tracker: comment, push, MR, labels. Ends with
@@ -64,7 +66,8 @@
 #            current route gives that command and size prints `SUGGEST …` with a new default and its key
 #            (`estimate.<command>.<size>` in ai/autopilot.conf)
 #   limits  the snapshot (age, both windows), the ledger sums against the budgets, the remaining USD and the
-#            reason, the expire line (limits.expire, the minutes to the five-hour reset); runs no probe
+#            reason, the expire line (limits.expire, the minutes to the five-hour reset; limits.weekly_expire on: one for
+#            the weekly reset too); runs no probe
 #   status [--tracker]   offline (files only, no tracker call): a `state:` line (the board strip's label), enabled,
 #            autonomy, the phase now, the current or next window, the kill switch, the lock holder, the limits (snapshot
 #            and ledger, no probe), what waits for a person (`waiting for you (n)`: issue, kind, step, since when, why, what
@@ -283,7 +286,12 @@ _limits_line() {
 
 # _expire_info: ` (expiring window: resets HH:MM, factor 1.0[, one step past the five-hour stop])` after limits_check
 # in the expiring window (limits.expire, limits.sh), else nothing
+# — and the same for the expiring weekly window (limits.weekly_expire)
 _expire_info() {
+  if [ -n "${LIMITS_WEEKLY:-}" ]; then
+    printf ' (expiring weekly window: resets %s, factor %s%s)' "$(ap_date "$SNAP_SD_RESET" '%H:%M')" "$LIMITS_FIT" \
+      "$( [ "$LIMITS_WEEKLY" = step ] && echo ", past limits.weekly_stop up to $WEEKLY_STOP%")"
+  fi
   [ -n "${LIMITS_EXPIRE:-}" ] || return 0
   printf ' (expiring window: resets %s, factor %s%s)' "$(ap_date "$EXPIRE_RESET" '%H:%M')" "$LIMITS_FIT" \
     "$( [ "$LIMITS_EXPIRE" = step ] && echo ', one step past the five-hour stop')"
@@ -321,7 +329,8 @@ cmd_tick() {
   TICK_PHASE=-; TICK_KEY=-; TICK_STEP=-; TICK_OUTCOME=-; FOREIGN=0; TICK_CFG=0; LOCK_DIR=""
   # the tick id: the 7th column of every ledger line this tick and its step record (tick_end's spent=)
   REGENT_AUTOPILOT_TICK="$(ap_now)-$$"; export REGENT_AUTOPILOT_TICK
-  # only a tick may take the step allowance of limits.expire = step (limits.sh): `step` and `triage` by hand never do
+  # only a tick may take the step allowance of limits.expire = step or pass limits.weekly_stop with limits.weekly_expire
+  # = step (limits.sh): `step` and `triage` by hand never do
   REGENT_AUTOPILOT_EXPIRE=1; export REGENT_AUTOPILOT_EXPIRE
   case "${1:-}" in
     --shadow) shadow_start || exit 2 ;;
@@ -478,7 +487,7 @@ cmd_step() {
   for a in "$@"; do [ "$a" = --dry-run ] && dry=1; done
   config_load || exit 2
   config_load_env
-  # by hand: never past the five-hour stop (only a tick may take the step allowance of limits.expire = step)
+  # by hand: never past the five-hour or weekly stop (only a tick may: limits.expire, limits.weekly_expire = step)
   unset REGENT_AUTOPILOT_EXPIRE
   runner_git_auth || exit 2
   if [ "$dry" = 0 ] && [ -e "$STOP_FILE" ]; then echo "INFO kill switch set ($STOP_FILE) — autopilot.sh resume removes it"; exit 11; fi
@@ -596,6 +605,7 @@ _status_date() { if [ "${1:-0}" -gt 0 ] 2>/dev/null; then fmt_time "$1"; else ec
 _status_state() {
   local now=$1 pd stop kind cnt=0 rev=0 idle=0 hu=0 lp wb w0 w1 off=0 lim="" limtext="" at="" waiting="" tick="" h p e bits
   pd=$(project_dir)
+  ST_TICK=""
   ST_HDR=$(attn_header "$pd"); ST_ITEMS=$(attn_items "$pd")
   while IFS="$TAB" read -r kind _; do
     case "$kind" in
@@ -618,7 +628,9 @@ EOF
   if [ "$w0" -le "$now" ] && [ "$now" -lt "$w1" ]; then lp=window
   elif [ "$CFG_SCHEDULE_OUTSIDE" = reduced ]; then lp=outside
   else lp=window; off=1; fi
-  AUTOPILOT_PHASE=$lp limits_check
+  # inside the window with what only a tick may do (limits.expire, limits.weekly_expire = step)
+  [ "$lp$off" = window0 ] && ST_TICK=1
+  AUTOPILOT_PHASE=$lp REGENT_AUTOPILOT_EXPIRE=$ST_TICK limits_check
   if [ -n "$LIMITS_REASON" ] && [ "$LIMITS_REASON" != ok ] && { [ -z "$LIMITS_UNTIL" ] || [ "$LIMITS_UNTIL" -gt "$now" ]; }; then
     lim=1
     case "$LIMITS_REASON" in
@@ -667,9 +679,12 @@ _status_offline() {
   local kind key step since reason todo url title at b5 b7 s5 s7 n
   set -- $(_ledger_sums); s5=$1; s7=$2
   _budgets; b5=$B5; b7=$B7
-  limits_check
+  AUTOPILOT_PHASE=window REGENT_AUTOPILOT_EXPIRE=$ST_TICK limits_check
   if [ "$LIMITS_REASON" = ok ]; then echo "limits: ok — remaining \$$LIMITS_REMAINING (spent \$$s5 of \$$b5 in 5 h, \$$s7 of \$$b7 in 7 days)"
   else echo "limits: $LIMITS_REASON${LIMITS_UNTIL:+, no step until $(fmt_time "$LIMITS_UNTIL")} — remaining \$$LIMITS_REMAINING (spent \$$s5 of \$$b5 in 5 h, \$$s7 of \$$b7 in 7 days)"; fi
+  if [ "$ST_TICK" = 1 ] && AUTOPILOT_PHASE=window REGENT_AUTOPILOT_EXPIRE=1 limits_weekly_expiring; then
+    echo "expiring weekly window open until $(fmt_time "$SNAP_SD_RESET") (limits.weekly_expire = $CFG_LIMITS_WEEKLY_EXPIRE, weekly stop $WEEKLY_STOP%)"
+  fi
   if [ -n "$ST_HDR" ]; then
     at=$(fmt_time "$(printf '%s' "$ST_HDR" | cut -f1)")
     if [ "$ST_COUNT" -gt 0 ]; then echo "waiting for you ($ST_COUNT) — as of $at:"; else echo "waiting for you (0) — as of $at"; fi
@@ -1032,6 +1047,33 @@ _doctor_tools() {
   warn "archive = $CFG_ARCHIVE but allowed_tools has no Bash(mkdir:*) — the archive session creates $SD/changes/archive with mkdir and would be denied; add Bash(mkdir:*) to allowed_tools in $CONFIG_FILE"
 }
 
+# _doctor_weekly_expire: limits.weekly_expire on — the effective setting; WARN for a weekly_expire_stop that raises
+# nothing or is 100, and when schedule.window (and its days) never overlaps the last weekly_expire_minutes before the
+# weekly reset (the snapshot's, moved on by whole weeks when it has passed)
+_doctor_weekly_expire() {
+  local m=$CFG_LIMITS_WEEKLY_EXPIRE_MINUTES st=$CFG_LIMITS_WEEKLY_EXPIRE_STOP now r b
+  [ "$CFG_LIMITS_WEEKLY_EXPIRE" != off ] || return 0
+  if [ "$CFG_LIMITS_WEEKLY_EXPIRE" = fit ]; then
+    ok "limits.weekly_expire: fit — the last $m min before the weekly reset price a step at its estimate × 1.0"
+  else
+    ok "limits.weekly_expire: step — the last $m min before the weekly reset, a tick in the window stops at $st% instead of $CFG_LIMITS_WEEKLY_STOP%"
+    if [ "$st" -le "$CFG_LIMITS_WEEKLY_STOP" ]; then
+      warn "limits.weekly_expire_stop = $st is not above limits.weekly_stop = $CFG_LIMITS_WEEKLY_STOP — step does no more than fit"
+    elif [ "$st" -eq 100 ]; then
+      warn "limits.weekly_expire_stop = 100 can block every session of the account until the weekly reset, yours included — 99 or lower keeps a margin"
+    fi
+  fi
+  _snap_read || true
+  r=$SNAP_SD_RESET; now=$(ap_now)
+  if [ -z "$r" ]; then info "limits.weekly_expire: the weekly reset is unknown (no snapshot) — not checked against schedule.window"; return 0; fi
+  [ "$r" -gt "$now" ] || r=$(( r + ((now - r) / SEVEN_DAYS + 1) * SEVEN_DAYS ))
+  # the first window that ends after the expiring window opened: it overlaps when it starts before the reset
+  if b=$(window_bounds $(( r - m * 60 ))) && [ "${b% *}" -lt "$r" ]; then return 0; fi
+  # outside the window with reduced work fit still prices the steps; only step needs the window
+  [ "$CFG_LIMITS_WEEKLY_EXPIRE:$CFG_SCHEDULE_OUTSIDE" != fit:reduced ] || return 0
+  warn "limits.weekly_expire = $CFG_LIMITS_WEEKLY_EXPIRE but schedule.window $CFG_SCHEDULE_WINDOW ($CFG_SCHEDULE_DAYS) never overlaps the last $m min before the weekly reset ($(fmt_time "$r")) — $( [ "$CFG_SCHEDULE_OUTSIDE" = off ] && echo "it never opens" || echo "no step passes limits.weekly_stop")"
+}
+
 # _doctor_schedule: an installed schedule job (a launchd plist or systemd unit of this project, or of `schedule install
 # --all`) runs the autopilot.sh path written when it was installed — a plugin update moves the plugin, so a job that
 # runs another path than this script is a WARN (schedule install again). The loop and a crontab line leave no file
@@ -1114,6 +1156,7 @@ EOF
     _doctor_archive
     _doctor_notify
     _doctor_tools
+    _doctor_weekly_expire
     _doctor_schedule
   fi
 

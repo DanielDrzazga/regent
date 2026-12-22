@@ -267,6 +267,20 @@ out=$(cd "$P" && env HOME="$T/home" PATH="$T/bin:$PATH" REGENT_TRANSCRIPTS="$T/n
 expect_code 0
 grep -qF ',"autopilot":{"ok":true' "$T/out-hook/data.js" && ok || bad "no autopilot after a hook build"
 
+name="the expiring weekly window: the stop in force and d7x inside schedule.window only"
+cp "$LF" "$T/limits.keep"; cp "$P/ai/autopilot.conf" "$T/conf.keep"
+printf '{"written":%s,"five_hour":{"used_percentage":10,"resets_at":%s},"seven_day":{"used_percentage":90,"resets_at":%s}}\n' \
+  $((NOW - 60)) $((NOW + 5400)) $((NOW + 3600)) > "$LF"
+printf '%s\n' "enabled = true" "tracker = github" "tracker.project = acme/app" "allowed_authors = alice" "limits.weekly_expire = step" > "$P/ai/autopilot.conf"
+run; expect_code 0
+data_has '"d7stop":80}'
+data_has '"reason":"weekly"'
+echo "schedule.window = 10:00-14:00" >> "$P/ai/autopilot.conf"
+run; expect_code 0
+data_has '"d7stop":99,"d7x":"step"}'
+data_has '"reason":"ok"'
+mv "$T/limits.keep" "$LF"; mv "$T/conf.keep" "$P/ai/autopilot.conf"
+
 name="ai/autopilot.conf removed again: data.js as before it existed"
 rm -f "$P/ai/autopilot.conf"
 run; expect_code 0

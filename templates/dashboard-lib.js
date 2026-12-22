@@ -1449,6 +1449,8 @@ function autopilotStrip(ap, now, logOpen, off, youOpen) {
       return `<div class="ap-m ${kind}${old || passed ? " old" : ""}" title="${esc("The account's " + what + " use from the rate-limit snapshot (~/.cache/regent/limits.json), your own sessions included; autopilot stops at " + stop + "%")}">` +
         `<div class="lbl"><span>${esc(lbl)}</span><b>${esc(val)}</b></div><div class="track">${stop > 0 && stop < 100 ? `<s style="left:${stop}%"></s>` : ""}<i style="width:${pct}%"></i></div></div>`; };
     meters += row("Session limit (5 h)", s.h5, s.h5r, s.h5stop, "five-hour") + row("Weekly limit", s.d7, s.d7r, s.d7stop, "weekly") +
+      // the expiring weekly window (limits.weekly_expire), as the snapshot said it: not from a stale one, not past the reset
+      (s.d7x && !old && s.d7r > now ? `<p class="ap-acct" title="${esc("limits.weekly_expire = " + s.d7x + ": what is left of the week is spent before its reset, up to " + s.d7stop + "%")}">Expiring weekly window open until ${esc(fdate(s.d7r, off === undefined ? -new Date(s.d7r * 1000).getTimezoneOffset() : off).slice(11, 16))}</p>` : "") +
       `<p class="ap-acct${old ? " old" : ""}">Read ${esc(age < 60 ? "just now" : fdur(age) + " ago")}</p>`;
   } else {
     meters += `<p class="ap-acct old" title="${esc("Regent's status line writes ~/.cache/regent/limits.json from the rate_limits Claude Code passes it (CLI sessions; statusLine must point at the bin/ copy of the enabled plugin), and so does a tick's probe")}">Account use unknown: no rate-limit snapshot yet</p>`;
