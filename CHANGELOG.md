@@ -5,6 +5,23 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.6.0] - 2026-12-23
+
+### Changed
+
+- **A denied plain read no longer parks a finished autopilot step.** With `denials = park` a step that advanced and ended
+  `DONE` stopped for any denied call, also a `cd … && cat …`. Now only a call that runs or writes something, a read of a
+  secret path or a command the check does not know parks it; the reads are listed in the report
+  ([#13](https://github.com/DanielDrzazga/regent/issues/13)).
+- A `regent:` subagent of an unattended session is told to run one simple command per Bash call. In the measured runs
+  122 of 150 denied calls came from subagents, which did not have the rule.
+
+### Fixed
+
+- **`.env.example` looked modified in an autopilot session.** `isolation.deny_read = **/.env*` also closed committed
+  templates, and the sandbox showed them to git as changed files. Committed `.env.example`, `.env.sample`,
+  `.env.template` and `.env.dist` are readable now; `.env` and the other env files stay closed.
+
 ## [2.5.0] - 2026-12-22
 
 ### Added

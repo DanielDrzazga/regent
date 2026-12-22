@@ -90,6 +90,13 @@ IN=$SESSION; REGENT_AUTOPILOT=0 run sdd session autopilot autopilot.md; expect_e
 IN=$SESSION; REGENT_AUTOPILOT=yes run sdd session autopilot autopilot.md; expect_empty
 name="autopilot: REGENT_AUTOPILOT=1 outside an SDD project — nothing"
 IN=$SESSION; REGENT_AUTOPILOT=1 run plain session autopilot autopilot.md; expect_code 0; expect_empty
+name="subagent.md for a regent: subagent, unattended: the one-command rule; not interactive, not in the main session"
+cp "$(dirname "$HOOK")/../../context/subagent.md" "$T/plugin/context/subagent.md"
+IN=$(sub regent:qa-engineer)
+REGENT_AUTOPILOT=1 run sdd subagent sdd subagent.md; expect_code 0; expect_has "Unattended session: only listed commands are allowed"; expect_has "one simple command per Bash call"
+run sdd subagent sdd subagent.md; case "$out" in *"Unattended session:"*) bad "interactive subagent got the unattended line" ;; *) ok ;; esac
+REGENT_AUTOPILOT=1 run sdd session sdd subagent.md; case "$out" in *"Unattended session:"*) bad "main session got the subagent line" ;; *) ok ;; esac
+
 name="autopilot: subagent event — nothing on stdout, a usage message"
 IN=$(sub regent:backend-dev)
 out=$(printf '%s' "$IN" | REGENT_AUTOPILOT=1 CLAUDE_PLUGIN_ROOT="$T/plugin" CLAUDE_PROJECT_DIR="$T/sdd" "$BASH" "$HOOK" subagent autopilot autopilot.md 2>/dev/null)

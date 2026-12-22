@@ -44,8 +44,8 @@
 #                                  status is a rejection — neither allowed nor allowed_warning; limit-until by the window
 #                                  limits_hit_window names) · subtype · a NEEDS HUMAN section with that final line
 #                                  (the denied calls are listed below it) ·
-#                                  permission_denials (denials = warn: only when the step did not advance or did not
-#                                  end DONE — else a `Denied tool calls` report section, JDENIED, a WARN line) · the final AUTOPILOT line · the expected state on disk ·
+#                                  permission_denials (a step that advanced and ended DONE goes on with denials = warn,
+#                                  or when every denied call was a plain read — denials.sh: a `Denied tool calls` report section, JDENIED, a WARN line) · the final AUTOPILOT line · the expected state on disk ·
 #                                  a clean worktree (a verify PASS without the security stage is an attempt); records
 #                                  the cost; the attempts and the per-task budget; after apply the park rules
 #                                  (dependencies, scope — rules.sh; a dependency writes .autopilot/hold-push, the tick
@@ -219,10 +219,11 @@ _rule_path() { case "$1" in /*) printf '/%s' "$1" ;; *) printf '%s' "$1" ;; esac
 #   permissions.deny — Read(p) and Edit(p) per isolation.deny_read item, the secrets file and the autopilot.d/
 #     directory of per-project env files next to it, Edit of .autopilot/**
 #     (Claude Code adds Read/Edit deny rules to the sandbox's denyRead/denyWrite, so they hold for Bash too);
-#     with test_env_file, Read(!.env.test) after them (the copy stays readable for the tests)
+#     Read(!<path>) per committed env template (_env_templates), and with test_env_file a last Read(!.env.test) (the
+#     copy stays readable for the tests)
 #   sandbox — enabled, failIfUnavailable (not on native Windows, where the sandbox does not run), no auto-allow (the
 #     allow-list decides), no unsandboxed retry, the network limited to isolation.network (strictAllowlist),
-#     CLAUDE_CODE_OAUTH_TOKEN unset for Bash commands; with test_env_file, allowRead of <worktree>/.env.test
+#     CLAUDE_CODE_OAUTH_TOKEN unset for Bash commands; allowRead of the env templates and, with test_env_file, of <worktree>/.env.test
 # _deny_rules: the permissions.deny lines (a subshell: no globbing of the patterns, IFS = comma)
 _deny_rules() (
   set -f
@@ -239,13 +240,26 @@ _deny_rules() (
   envf="$(dirname "$envf")/autopilot.d/**"
   printf 'Read(%s)\nEdit(%s)\n' "$(_rule_path "$envf")" "$(_rule_path "$envf")"
   printf 'Edit(%s)\n' "$(_rule_path "$WT/.autopilot/**")"
+  _env_templates | while IFS= read -r f; do printf 'Read(!%s)\n' "$f"; done
   [ -z "$CFG_TEST_ENV_FILE" ] || printf 'Read(!.env.test)\n'
 )
+
+# _env_templates: the committed env templates (.env.example, .sample, .template, .dist) of the worktree, one path per
+# line. The default **/.env* covers them too, and the sandbox puts /dev/null over a denied file: git then shows it as
+# modified and git diff fails. They are in git, so reading them gives nothing away. Not for a name that
+# isolation.deny_read spells out, nor for a path with a glob character
+_env_templates() {
+  local t
+  for t in example sample template dist; do
+    case "$CFG_ISOLATION_DENY_READ" in *.env."$t"*) continue ;; esac
+    git -C "$WT" -c core.quotepath=off ls-files -- ":(glob)**/.env.$t" 2>/dev/null
+  done | grep -v '[]["*?\\()!]'
+}
 
 isolation_settings() {
   local out=$1 rules fail=true reads="[]"
   rules=$(_deny_rules)
-  [ -z "$CFG_TEST_ENV_FILE" ] || reads=$(jq -cn --arg p "$WT/.env.test" '[$p]')
+  reads=$( { _env_templates; [ -z "$CFG_TEST_ENV_FILE" ] || echo .env.test; } | jq -R --arg w "$WT" 'select(. != "") | $w + "/" + .' | jq -s -c .)
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) fail=false ;; esac
   printf '%s\n' "$rules" | jq -R . | jq -s \
       --arg hosts "$CFG_ISOLATION_NETWORK" --argjson fail "$fail" --argjson reads "$reads" '
@@ -1009,11 +1023,11 @@ $(cat "$prev" 2>/dev/null)"
 }
 
 judge() {
-  local key=$1 c=$2 res subtype cost sid text denials denied final asked=0 limit=0 dirty spent before prev sec
+  local key=$1 c=$2 res subtype cost sid text denials serious denied final asked=0 limit=0 dirty spent before prev sec
   JSTEP=$3
   res=$(jq -R -c 'fromjson? | select(type == "object" and .type == "result")' "$SESSION_OUT" 2>/dev/null | tail -n 1)
   limits_snapshot_from_stream "$SESSION_OUT"
-  subtype=""; cost=0; sid=-; text=""; denials=""; JTEXT=""
+  subtype=""; cost=0; sid=-; text=""; denials=""; serious=""; JTEXT=""
   if [ -n "$res" ]; then
     subtype=$(printf '%s' "$res" | jq -r '.subtype // ""')
     cost=$(printf '%s' "$res" | jq -r '.total_cost_usd // 0')
@@ -1022,6 +1036,8 @@ judge() {
     JTEXT=$text
     denials=$(printf '%s' "$res" | jq -r '(.permission_denials // [])[]
       | "- \(.tool_name): \(.tool_input.command // (.tool_input | tostring))"')
+    # not classified (jq or awk failed) counts as serious
+    [ -z "$denials" ] || serious=$(denials_serious "$res") || serious=$denials
   fi
   # 1. a limit: stderr, the result's errors (and its text only when it is an error), a non-allowed event
   if { cat "$SESSION_LOG" 2>/dev/null
@@ -1076,15 +1092,15 @@ $dirty"
       # before the denied calls: a question outranks them, whatever `denials` says — they are listed below it
       OUTCOME=needs-human; asked=1
       _report "$(_needs_human_section "$text")"
-    elif [ -n "$denials" ] && ! { [ "$CFG_DENIALS" = warn ] && [ "$final" = "AUTOPILOT: DONE" ] && _advanced "$c" "$JSTEP"; }; then
+    elif [ -n "$denials" ] && ! { { [ "$CFG_DENIALS" = warn ] || [ -z "$serious" ]; } && [ "$final" = "AUTOPILOT: DONE" ] && _advanced "$c" "$JSTEP"; }; then
       # denials = park (the default): a denied call may be a skipped test run — the verdict would rest on less;
-      # warn: a step that advanced and ended DONE goes on below, the denied calls in its report
+      # warn, or only plain reads denied: a step that advanced and ended DONE goes on below, the calls in its report
       OUTCOME=needs-human
       _report "Regent autopilot: \`$JSTEP\` needed tools outside \`allowed_tools\` in $CONFIG_FILE (denied):
 
 $denials
 
-Widen \`allowed_tools\` (or confirm the step should do without them), then remove the regent-needs-human label."
+Widen \`allowed_tools\` (or confirm the step should do without them), then remove the regent-needs-human label.$( [ -z "$serious" ] || [ "$serious" = "$denials" ] || printf '\n\nThe others are plain reads; these decided:\n\n%s' "$serious")"
     elif [ "$final" = "AUTOPILOT: FAILED" ]; then
       _attempt "$(printf '%s\n' "$text" | sed '/^[*`_ ]*AUTOPILOT:/d')"
     elif _advanced "$c" "$JSTEP" && [ "$JSTEP" = verify ] && [ "$VERDICT" = PASS ] \
@@ -1101,7 +1117,7 @@ $sec"
       _report "$(printf '%s\n' "$text" | sed '/^[*`_ ]*AUTOPILOT:/d')"
       if [ -n "$denials" ]; then
         JDENIED=$(printf '%s\n' "$denials" | awk 'NF' | wc -l | tr -d ' ')
-        printf '\nDenied tool calls (denials = warn):\n%s\n' "$denials" >> "$REPORT"
+        printf '\nDenied tool calls (%s):\n%s\n' "$([ "$CFG_DENIALS" = warn ] && echo 'denials = warn' || echo 'plain reads only')" "$denials" >> "$REPORT"
         echo "WARN  $JDENIED denied tool call(s) in an advanced step"
       fi
     else
