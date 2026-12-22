@@ -16,6 +16,7 @@
 
 # shellcheck disable=SC2016
 DENIALS_AWK='
+  # functions only (insights.sh uses them too): reads(command) and secret(path)
   function word_at(s, set) { return index(" " set " ", " " s " ") > 0 }
   function secret(s,   t) {
     t = s
@@ -142,12 +143,6 @@ DENIALS_AWK='
     return !inner && end_command()
   }
   function reads(s) { S = s; LEN = length(s); POS = 1; LEVEL = 0; split("", N); split("", W); CUR = ""; HAS = 0; REDIR = ""; return list(0) }
-  {
-    tool = $1; arg = substr($0, length($1) + 2)
-    if (tool == "Bash") ok = reads(arg)
-    else ok = word_at(tool, "Read Grep Glob LS NotebookRead") && !secret(arg)
-    if (!ok) { gsub(/\001/, "\n", arg); print "- " tool ": " arg }
-  }
 '
 
 denials_serious() {
@@ -158,5 +153,11 @@ denials_serious() {
          then ([$i.file_path, $i.notebook_path, $i.path, $i.glob] | map(strings) | join(" /")) else ($i.command // ($i | tostring)) end) as $a
       | "\($n)\t\($a | gsub("\r"; "") | gsub("\n"; "\u0001"))"') || return 1
   [ -n "$calls" ] || return 1
-  printf '%s\n' "$calls" | LC_ALL=C awk -F '\t' "$DENIALS_AWK"
+  printf '%s\n' "$calls" | LC_ALL=C awk -F '\t' "$DENIALS_AWK"'
+  {
+    tool = $1; arg = substr($0, length($1) + 2)
+    if (tool == "Bash") ok = reads(arg)
+    else ok = word_at(tool, "Read Grep Glob LS NotebookRead") && !secret(arg)
+    if (!ok) { gsub(/\001/, "\n", arg); print "- " tool ": " arg }
+  }'
 }

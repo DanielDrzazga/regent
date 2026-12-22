@@ -5,6 +5,15 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.7.0] - 2026-12-23
+
+### Added
+
+- **`autopilot.sh insights`** — the trends behind the morning report, the last 7 days next to the 7 before (or `--since` a
+  day): deliveries and their cost, the time to a delivery, how often the first `/regent:verify` passed, the cost by step
+  and by verify round, the stops for a person with their reason and wait, the denied calls. Read-only: no tracker call,
+  no session ([#18](https://github.com/DanielDrzazga/regent/issues/18)).
+
 ## [2.6.2] - 2026-12-23
 
 ### Fixed

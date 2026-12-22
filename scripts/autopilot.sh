@@ -50,6 +50,8 @@
 #            candidate and the order now; one morning report with a section per project
 #   report [--window YYYY-MM-DD]   the morning report of the window that starts on that day (default: the last
 #            window that ended) on stdout: needs you, delivered, in progress, failed, spend, limits, next
+#   insights [--since YYYY-MM-DD]   the trends of this project on this host: the last 7 days (or since that day) next to the
+#            same length before — deliveries, cost, first verify passed, stops for a person, denied calls (insights.sh)
 #   shadow-report [--since YYYY-MM-DD]   per window of the shadow log: the steps that would have run, the issues
 #            that would have reached an MR, the estimated spend against both budgets, the ticks blocked by limits
 #   shadow-reset   removes the project's shadow state, ledger and log
@@ -180,6 +182,7 @@ STOP_FILE="$AP_HOME/STOP"
 . "$HERE/autopilot/notify.sh"
 . "$HERE/autopilot/audit.sh"
 . "$HERE/autopilot/projects.sh"
+. "$HERE/autopilot/insights.sh"
 project_dir() { echo "$AP_HOME/$(basename "$(pwd)")-$(pwd | cksum | cut -d' ' -f1)"; }
 fmt_time() { ap_date "$1" '%Y-%m-%d %H:%M'; }
 
@@ -445,6 +448,11 @@ cmd_report() {
   config_load || exit 2
   config_load_env
   report_cmd "$@"
+}
+
+cmd_insights() {
+  config_load || exit 2
+  insights_cmd "$@"
 }
 
 cmd_shadow_report() {
@@ -1179,6 +1187,7 @@ case "$1" in
   tick)   case "$#:${2:-}" in 1:|2:--shadow|2:--all-prepare|2:--all-run) cmd_tick ${2:+"$2"} ;; 2:--all) cmd_tick_all ;; *) usage ;; esac ;;
   select) shift; cmd_select "$@" ;;
   report) shift; case " $* " in *" --all "*) cmd_report_all "$@" ;; *) cmd_report "$@" ;; esac ;;
+  insights) shift; cmd_insights "$@" ;;
   audit)  shift; cmd_audit "$@" ;;
   shadow-report) shift; cmd_shadow_report "$@" ;;
   shadow-reset)  [ $# -eq 1 ] || usage; shadow_reset ;;

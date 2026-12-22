@@ -1175,6 +1175,27 @@ by the retry — the report issue can then show it twice.
 one that starts on that day (a window still running: up to now). It writes no file, no marker and delivers
 nothing.
 
+### Insights
+
+The morning report covers one window; `autopilot.sh insights` shows the trend: the last 7 days next to the 7 days before
+them, or with `--since YYYY-MM-DD` the time from that day next to the same length before it. Markdown on stdout, made from
+this host's own files — no tracker call, no session, nothing written.
+
+| Number | What it is |
+| --- | --- |
+| Issues delivered | issues whose **first** ready MR was opened in the period (a redelivery after a rework is not counted again) |
+| Cost per delivered issue | every session of these issues up to that delivery, the subagents included |
+| First session → delivery | the median time from the end of the issue's first session |
+| First verify passed | the first verdict of each issue: `apply` as the next step or a stop with a question = not passed; without a next step yet = open |
+| Cost by step, verify by round | the ledger; a round is the n-th verify session of the issue |
+| Stops for a person | the ticks that ended `needs-human`, by the reason in the step's report, and the median wait until the issue's next step — nights, weekends and hours outside the window count |
+| Denied calls | the calls the allow-list refused (subagents' too), by program, and how many were [plain reads](#denied-calls) |
+
+It says how far back the data goes. The ledger keeps single sessions for 35 days
+(`REGENT_AUTOPILOT_LEDGER_KEEP_DAYS`) and one sum per issue after that, which these numbers leave out; a period the data
+does not cover whole is marked, one without any data shows `—`. Several hosts on one project have one ledger each: run
+it on each host.
+
 ## Commands
 
 In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`.
@@ -1193,6 +1214,7 @@ In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`
 | `schedule print\|install\|remove --all [--every MIN]` | one job for every project of the projects file, running `tick --all` ([several projects](#several-projects-on-one-machine)) | as without `--all`; 2 an invalid projects file (print, install) |
 | `report [--window YYYY-MM-DD]` | the [morning report](#the-morning-report) of the last window that ended, or of the one that starts on that day, on stdout; no file, no delivery | 0, 2 on a usage or config error |
 | `report --all [--window YYYY-MM-DD]` | one report, a section per project of the projects file | 0, 2 an invalid projects file |
+| `insights [--since YYYY-MM-DD]` | the [trends](#insights) of this project on this host: deliveries, cost, the first verify, the stops for a person, the denied calls — the last 7 days (or since that day) next to the same length before | 0; 2 a wrong date or config |
 | `shadow-report [--since YYYY-MM-DD]` | per window of the shadow log: the steps that would have run, the issues that would have reached an MR, the estimated spend against both budgets, the ticks blocked by limits and why; then the totals | 0, 2 on a usage or config error |
 | `shadow-reset` | removes the project's shadow state, shadow ledger and shadow log | 0 |
 | `audit <key>` | the [audit log](#audit-log) summary of issue `<key>` — sessions per step, tool calls per tool, distinct Bash commands, files written — from the live log of this host's worktree, else the copy stored at the last MR or parking; its first line names the file | 0, 1 no log, 2 usage |
@@ -2477,6 +2499,7 @@ Paging (GitHub, GitLab): `per_page=100&page=n` until a page has fewer items than
 | `scripts/autopilot/queue.sh`    | sourced: shaping the queue — the [Blocked by lines](#dependencies-between-issues): the parser, the cached keys, the filter; the [split](#large-issues) of a large issue: the SPLIT PROPOSAL parser, the child issues; the [idle chores](#idle-chores) `stale` and `dependency-update` |
 | `scripts/autopilot/shadow.sh`   | sourced: [shadow mode](#trying-it-without-risk) — the shadow state and ledger, the next shadow step, `shadow-report`, `shadow-reset`, `estimates` |
 | `scripts/autopilot/report.sh`   | sourced: the [morning report](#the-morning-report) — the report of a window, its trigger in `tick`, the file, the tracker comment, the webhook; `report` |
+| `scripts/autopilot/insights.sh` | sourced: [insights](#insights) — the trends from the ledger, `ticks.log`, the step reports and the streams |
 | `scripts/autopilot/schedule.sh` | sourced: [scheduling](#scheduling) — the launchd agent, the systemd units, the crontab line, the schtasks command; `schedule print`, `install`, `remove` |
 | `scripts/autopilot/projects.sh` | sourced: [several projects](#several-projects-on-one-machine) — the projects file, `tick --all` (the global lock, each project's candidate, the order, one step), `status --all`, `report --all` |
 | `scripts/autopilot/paths.sh`    | sourced (by `autopilot.sh` and the guard hook): the [write profiles](#permissions) — glob matching, path normalization, `profile_allows` |
