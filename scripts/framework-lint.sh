@@ -413,13 +413,13 @@ echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || err ".claude-plugin/plu
 grep -q "^## \[$version\]" CHANGELOG.md || err "CHANGELOG.md: no '## [$version]' entry"
 if tagged=$(git rev-parse -q --verify "refs/tags/v$version^{commit}" 2>/dev/null) \
    && [ "$tagged" != "$(git rev-parse HEAD 2>/dev/null)" ]; then
-  # Work in progress off master (a feature branch, or a detached HEAD): the bump comes with the MR, so while
+  # Work in progress off main (a feature branch, or a detached HEAD): the bump comes with the MR, so while
   # CHANGELOG.md has entries under [Unreleased] it is a WARN — on a local run only. In CI (CI set, as GitLab CI and
-  # GitHub Actions do; they check out a detached HEAD), on master, or with no unreleased entry, it stays an
+  # GitHub Actions do; they check out a detached HEAD), on main, or with no unreleased entry, it stays an
   # ERROR. An entry = any line but a "###" heading or a blank one.
   branch=$(git symbolic-ref -q --short HEAD 2>/dev/null)
   unreleased=$(awk '/^## \[Unreleased\]/ { f = 1; next } /^## / { f = 0 } f && !/^###/ && /[^[:space:]]/' CHANGELOG.md)
-  if [ -z "${CI:-}" ] && [ "$branch" != master ] && [ -n "$unreleased" ]; then
+  if [ -z "${CI:-}" ] && [ "$branch" != main ] && [ -n "$unreleased" ]; then
     warn "v$version is already released — unreleased work in CHANGELOG [Unreleased]; make bump VERSION=<next> before the MR (CONTRIBUTING.md → Releases)"
   else
     err "v$version is already released — make bump VERSION=<next> (CONTRIBUTING.md → Releases)"

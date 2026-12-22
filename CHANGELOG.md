@@ -5,6 +5,14 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.6.1] - 2026-12-23
+
+### Fixed
+
+- The release check of `scripts/framework-lint.sh` compared the branch with `master`; the release branch is `main`. A
+  local run on `main` with a released version and unreleased entries is an ERROR again
+  ([#20](https://github.com/DanielDrzazga/regent/issues/20)).
+
 ## [2.6.0] - 2026-12-23
 
 ### Changed
