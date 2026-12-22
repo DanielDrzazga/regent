@@ -102,7 +102,7 @@ the main session makes an atomic commit per task after a confirmed GREEN.
 ```
 
 9 stages (5-8 conditional). The result lands in `ai/changes/{name}/verification.md`.
-PASS → you can archive; FAIL → fix via `/regent:apply`, re-run of the failed stages.
+PASS → you can archive; FAIL → fix via `/regent:apply`, re-run of the failed stages on what changed since.
 
 ## 6. Closing: `/regent:archive`
 

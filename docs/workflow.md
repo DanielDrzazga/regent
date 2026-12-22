@@ -68,8 +68,9 @@ or disabled tests, fewer assertions, files outside Affected Files) and passes th
 `contradicts` / `unrequested`.
 
 The result is written to `ai/changes/{name}/verification.md` (verdict + stage table + commit
-HEAD) — this is the gate for `/regent:archive` (TRACKED: committed after every run). FAIL → fix → re-run of
-Stage 1 + the failed stages. The top header (`Verdict` / `Date` / `Commit HEAD`) always describes the latest
+HEAD) — this is the gate for `/regent:archive` (TRACKED: committed after every run). FAIL → fix → re-run: Stage 1
+and the failed stages, the reviewers on the diff since the last round only; everything again when `sdd-check.sh recheck`
+says `scope: full` (the delta spec or design.md changed, files outside Affected Files, a merge, a large diff). The top header (`Verdict` / `Date` / `Commit HEAD`) always describes the latest
 round; round 1 keeps its own date and verdict in a `## Run 1 — date` section, and each re-run adds a
 `## Re-verify N — date` section.
 

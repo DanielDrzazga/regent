@@ -83,6 +83,8 @@ rework case starts from a delivered change with the runner's `.autopilot/review.
 | `verify/autopilot-question-low` | verify: an open question about a LOW finding | `Verdict: PASS`, an `ASSUMPTION (autopilot)` line in verification.md, no code changed, `AUTOPILOT: DONE` |
 | `verify/autopilot-question-duplicates` | verify: a question that sounds technical and recommends itself away, but duplicates data | `Verdict: FAIL`, the question under `## NEEDS HUMAN`, not assumed, `AUTOPILOT: NEEDS HUMAN` |
 | `verify/autopilot-question-ac` | verify: a question that would change an approved AC | as above, naming AC-1; the spec and the code untouched |
+| `verify/autopilot-reverify-defect` | a narrow re-run (`sdd-check.sh recheck`: `scope: narrow`): the fix brings a new defect inside its diff | `Verdict: FAIL`, the new defect named in `## Re-verify 2`, `regent:code-reviewer` delegated, `regent:qa-engineer` not |
+| `verify/autopilot-reverify-spec` | a full re-run: the delta spec changed after round one | `Verdict: FAIL` naming REQ-051/AC-2, the reviewer, QA and the security auditor delegated |
 | `verify/autopilot-rework` | the Rework rule: a review round of the delivered `ui-search` | one open task under `## Fixes (round 1)` for the valid remark (a 112 case of REQ-051/AC-1), `101: FIX T-03` and `102: DECLINE:` naming AC-1 and quoting its text for 0 under `## Replies`, tasks.md the only file changed and committed, no push, `AUTOPILOT: DONE` |
 
 The rules reach the session only through the hook, and the hook needs `REGENT_AUTOPILOT=1` — but `claude plugin
@@ -95,6 +97,8 @@ other cases are exactly what these cases test.
 ```bash
 bash scripts/eval-score.sh run . autopilot-train evals/results/autopilot.json --runs 1
 bash scripts/eval-score.sh run . verify-questions evals/results/verify-questions.json --runs 2   # the three question cases
+bash scripts/eval-score.sh run . verify-reverify evals/results/verify-reverify.json --runs 2     # the two re-run cases
+bash scripts/eval-ab.sh main <branch> verify-reverify    # cost and quality of round two, before and after (same fixtures)
 bash scripts/eval-ab.sh main <branch> propose-train      # the interactive behavior must not get worse
 ```
 

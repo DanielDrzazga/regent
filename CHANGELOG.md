@@ -5,6 +5,21 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.10.0] - 2026-12-23
+
+### Added
+
+- **`sdd-check.sh recheck <change>`** — what a repeated verify has to look at: the files changed since the last round,
+  `scope: narrow` or `scope: full` with the reasons, and whether the security review runs again.
+
+### Changed
+
+- A re-run of `/regent:verify` is narrow when `recheck` allows it: the main session reads only `verification.md` and
+  `tasks.md`, the reviewers get the diff since the last round with its findings and fix tasks, and with no file changed none
+  runs. It is a full run again when the delta spec or `design.md` changed, a file outside Affected Files or another branch
+  came in, or the diff is large. Unattended, the security review repeats only when code changed or its last status was not
+  green ([#16](https://github.com/DanielDrzazga/regent/issues/16)).
+
 ## [2.9.0] - 2026-12-23
 
 ### Changed

@@ -13,6 +13,7 @@
 #   overlap               active changes that touch the same thing: a path of "Affected Files", a REQ or INV of a domain
 #   diff <name> [base]    facts for review: disabled/removed tests, fewer assertions, files outside Affected Files;
 #                         after merges of the base branch only the files the branch itself changed
+#   recheck <name>        what a repeated verify has to look at: the files changed since the last round, scope narrow or full, security run or keep
 #   next-req              next free REQ number (ai/specs/, active changes, archive, other branches)
 #   renumber <name> <REQ> [new-REQ]  renumber an ADDED REQ in the change's files (default: to next-req)
 #   status                Regent version, SDD directory and artifact language of the project, a WARN for unaccepted init drafts, then one line per active change: Status, tasks, verification
@@ -68,7 +69,7 @@ finish() {
   exit 1
 }
 
-usage() { sed -n '2,25p' "$0" | sed -E 's/^# ?//'; exit 2; }
+usage() { sed -n '2,26p' "$0" | sed -E 's/^# ?//'; exit 2; }
 
 # --- Spec parser -----------------------------------------------------------------------------
 # Emits TSV records: role, file, line, kind, section, REQ, value.
@@ -877,6 +878,23 @@ test_integrity() {
   return 0
 }
 
+# outside_affected <paths of Affected Files>: the paths on stdin that none of them covers (itself, its directory, a pattern)
+outside_affected() {
+  TOKS=$1 awk '
+    BEGIN { n = split(ENVIRON["TOKS"], t, "\n") }
+    {
+      ok = 0
+      for (i = 1; i <= n && !ok; i++) {
+        tk = t[i]
+        if (tk == "") continue
+        if (tk ~ /\*/) { re = tk; gsub(/\./, "\\.", re); gsub(/\*/, ".*", re); if ($0 ~ ("^" re "$")) ok = 1; continue }
+        if ($0 == tk) ok = 1
+        else if (index($0, tk) == 1 && (substr(tk, length(tk)) == "/" || substr($0, length(tk) + 1, 1) == "/")) ok = 1
+      }
+      if (!ok && $0 != "") print
+    }'
+}
+
 cmd_diff() {
   name=$1
   base=${2:-}
@@ -953,25 +971,87 @@ cmd_diff() {
   if [ -z "$paths" ]; then
     info "$dir/design.md: no paths in Affected Files — skipping the scope comparison"
   elif [ -n "$nontest" ]; then
-    printf '%s\n' "$nontest" | TOKS="$paths" awk '
-      BEGIN { n = split(ENVIRON["TOKS"], t, "\n") }
-      {
-        ok = 0
-        for (i = 1; i <= n && !ok; i++) {
-          tk = t[i]
-          if (tk == "") continue
-          if (tk ~ /\*/) { re = tk; gsub(/\./, "\\.", re); gsub(/\*/, ".*", re); if ($0 ~ ("^" re "$")) ok = 1; continue }
-          if ($0 == tk) ok = 1
-          else if (index($0, tk) == 1 && (substr(tk, length(tk)) == "/" || substr($0, length(tk) + 1, 1) == "/")) ok = 1
-        }
-        if (!ok) printf "INFO  %s outside Affected Files (possibly unrequested)\n", $0
-      }'
+    printf '%s\n' "$nontest" | outside_affected "$paths" | sed 's/^/INFO  /; s/$/ outside Affected Files (possibly unrequested)/'
     while IFS= read -r tk; do
       case "$tk" in ''|*'*'*) continue ;; esac
       [ -e "$tk" ] || info "$tk from Affected Files does not exist"
     done <<EOF
 $paths
 EOF
+  fi
+  finish
+}
+
+# --- recheck ----------------------------------------------------------------------------------
+# What a repeated /regent:verify has to look at: the files changed since the Commit HEAD of the last round, and whether a
+# review of that diff is enough ("scope: narrow") or every stage runs again ("scope: full" with the reasons).
+RECHECK_FILES=12    # a fix round larger than this is a new implementation: full
+RECHECK_LINES=300
+DOC_RE='\.(md|mdx|txt|rst|adoc)$'
+
+# The last status of the Security Review row over the rounds of $1 (a re-verify table overrides an earlier one).
+security_status() {
+  awk -F '|' '
+    function trim(s) { gsub(/[*`]/, "", s); sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+    /^[ \t]*\|/ && NF >= 4 && trim($3) == "Security Review" { st = trim($4) }
+    END { print st }' "$1"
+}
+
+cmd_recheck() {
+  name=$1
+  need_change "$name"
+  dir="$SD/changes/$name"
+  vf="$dir/verification.md"
+  [ -f "$vf" ] || { info "scope: full — no $vf: the first round"; info "security: run"; finish; }
+  full=""
+  why() { full="$full${full:+; }$1"; }
+  h=$(meta_field "$vf" "Commit HEAD")
+  if [ -z "$h" ]; then why "$vf has no Commit HEAD"
+  elif ! git rev-parse -q --verify "$h^{commit}" >/dev/null 2>&1; then why "commit $h of the last round is not available"
+  elif ! git merge-base --is-ancestor "$h" HEAD 2>/dev/null; then why "commit $h of the last round is not in this branch"
+  fi
+  files=""; code=""
+  if [ -z "$full" ]; then
+    files=$(changed_since "$h" . ':(exclude)'"$SD") || why "git diff from $h failed"
+    nf=$(printf '%s\n' "$files" | awk 'NF { n++ } END { print n + 0 }')
+    nl=$(git diff --numstat "$h" -- . ':(exclude)'"$SD" 2>/dev/null | awk '{ n += $1 + $2 } END { print n + 0 }')
+    info "last round: $h ($(meta_field "$vf" Verdict)) — since then files: $nf, lines: $nl"
+    while IFS= read -r f; do [ -z "$f" ] || info "changed: $f"; done <<EOF
+$files
+EOF
+    [ "$(git rev-list --merges "$h..HEAD" 2>/dev/null | wc -l | tr -d ' ')" -eq 0 ] || why "another branch was merged in"
+    # the contract of the change: by content where git has it, by time where it does not (LOCAL mode)
+    spec=$( { changed_since "$h" "$dir/specs" "$dir/design.md"
+              for f in $(change_specs "$name") "$dir/design.md"; do
+                [ -f "$f" ] && ! git cat-file -e "$h:./$f" 2>/dev/null || continue
+                { [ "$(sdd_mode)" = tracked ] || [ -n "$(find "$f" -newer "$vf" 2>/dev/null)" ]; } && printf '%s\n' "$f"
+              done; } | sort -u | awk 'NF { s = s (s == "" ? "" : ", ") $0 } END { print s }')
+    [ -z "$spec" ] || why "the contract changed: $spec"
+    [ "$nf" -le $RECHECK_FILES ] && [ "$nl" -le $RECHECK_LINES ] || why "a large diff (over $RECHECK_FILES files or $RECHECK_LINES lines)"
+    code=$(printf '%s\n' "$files" | RE="$TEST_RE" DOC="$DOC_RE" awk 'NF && $0 !~ ENVIRON["RE"] && $0 !~ ENVIRON["DOC"]')
+    if [ -n "$files" ]; then
+      paths=$(affected_paths "$dir/design.md")
+      if [ -z "$paths" ]; then why "$dir/design.md has no paths in Affected Files"
+      else
+        out=$(printf '%s\n' "$files" | RE="$TEST_RE" awk 'NF && $0 !~ ENVIRON["RE"]' | outside_affected "$paths" | awk '{ s = s (NR > 1 ? ", " : "") $0 } END { print s }')
+        [ -z "$out" ] || why "outside Affected Files: $out"
+      fi
+    fi
+  fi
+  if [ -n "$full" ]; then info "scope: full — $full"
+  elif [ -z "$files" ]; then info "scope: narrow — no file changed since $h"
+  else info "scope: narrow — review git diff $h"
+  fi
+  st=$(security_status "$vf")
+  case "$st" in
+    *🔴*|*❌*|*⚠*|*N/A*|*n/a*|'') green=0 ;;
+    *✅*|*PASS*) green=1 ;;
+    *) green=0 ;;
+  esac
+  if [ -n "$full" ]; then info "security: run — the scope is full"
+  elif [ $green -eq 0 ]; then info "security: run — its last status is not green: ${st:-no Security Review row}"
+  elif [ -n "$code" ]; then info "security: run — code changed: $(printf '%s\n' "$code" | awk '{ s = s (NR > 1 ? ", " : "") $0 } END { print s }')"
+  else info "security: keep — its last status is \"$st\", and no code changed since"
   fi
   finish
 }
@@ -1188,7 +1268,7 @@ mode=$1
 shift
 case "$mode" in
   -h|--help|help) usage ;;
-  change|preflight|postmerge|drift|diff) [ $# -ge 1 ] || usage ;;
+  change|preflight|postmerge|drift|diff|recheck) [ $# -ge 1 ] || usage ;;
   renumber) [ $# -ge 2 ] || usage ;;
   tasks) [ $# -ge 1 ] || usage ;;
   next-req|status|index|stale|drift-key|overlap) ;;
@@ -1204,6 +1284,7 @@ case "$mode" in
   drift-key) cmd_drift_key "${1:-}" ;;
   overlap)   cmd_overlap ;;
   diff)      cmd_diff "$1" "${2:-}" ;;
+  recheck)   cmd_recheck "$1" ;;
   next-req)  cmd_next_req ;;
   renumber)  cmd_renumber "$1" "$2" "${3:-}" ;;
   status)    cmd_status ;;
