@@ -1454,7 +1454,8 @@ open_board() {
 }
 
 # Hook builds: several sessions of one project share the board, so one builds at a time; a request that
-# arrives during a build leaves .pending and the running build goes once more. A killed build's lock
+# arrives during a build leaves .pending and the running build goes once more — a full one when a "start" asked
+# (.pending says full; a later quick request keeps that). A killed build's lock
 # expires after 5 minutes.
 if [ -n "$hook" ]; then
   # a newer plugin wrote this board last: nothing, silently (no tracker, no network: only this file is read)
@@ -1467,7 +1468,7 @@ if [ -n "$hook" ]; then
   lock="$out/.lock"
   [ -d "$lock" ] && [ -n "$(find "$lock" -maxdepth 0 -mmin +5 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
   if ! mkdir "$lock" 2>/dev/null; then
-    touch "$out/.pending"
+    if [ "$hook" = start ]; then echo full > "$out/.pending"; else touch "$out/.pending"; fi
     exit 0
   fi
   trap 'rmdir "$lock" 2>/dev/null' EXIT
@@ -1478,6 +1479,7 @@ if [ -n "$hook" ]; then
     build "$mode" >/dev/null 2>&1
     [ -f "$out/.pending" ] || break
     mode=quick
+    [ "$(cat "$out/.pending" 2>/dev/null)" = full ] && mode=full
   done
   exit 0
 fi

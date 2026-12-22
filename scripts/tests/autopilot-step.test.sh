@@ -6,6 +6,7 @@
 
 set -u
 unset $(compgen -e | grep -E '^(EVAL_)?REGENT_')   # the caller's Regent environment never reaches a test
+export REGENT_DASHBOARD=0   # no board builds in the background of a test (step.sh board_build)
 HERE=$(cd "$(dirname "$0")" && pwd)
 AP="$HERE/../autopilot.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/autopilot-step-test.XXXXXX")
@@ -186,7 +187,10 @@ name="propose, autonomy mr: Approved proposal → advanced; env and worktree"
 rm -f "$T/claude.calls"
 scenario propose-mr 'mkchange "$C" Approved 0 2; rl allowed; result success 0.5 "Proposal approved.
 AUTOPILOT: DONE"'
+# REGENT_DASHBOARD=1: the runner's own switch on, the session still gets 0
+STEP_ENV="REGENT_DASHBOARD=1 REGENT_BOARDS=$T/boards"
 step T-1 t-1-demo --issue "$T/issue.md"
+STEP_ENV=""
 expect_code 0
 expect_has "OUTCOME advanced propose "
 expect_has "INFO worktree $WTROOT/t-1-demo on regent/t-1-demo"

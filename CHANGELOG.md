@@ -5,6 +5,17 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.3.2] - 2026-12-20
+
+### Fixed
+
+- **The board during autopilot's work.** Nothing rebuilt the project's board while a tick ran: the sessions build none,
+  and the hooks need an open Claude Code session, so a board left open showed neither the change nor the running step.
+  The runner now builds it before a session, every 3 minutes while it runs (`REGENT_AUTOPILOT_BOARD_EVERY`) and at the
+  end of the tick, unless the `dashboard` option is off ([#7](https://github.com/DanielDrzazga/regent/issues/7)).
+- A full board build asked for while another build runs is no longer replaced by a quick one, which leaves out the
+  changes of other worktrees.
+
 ## [2.3.1] - 2026-12-20
 
 ### Fixed

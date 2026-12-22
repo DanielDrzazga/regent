@@ -1593,5 +1593,55 @@ tick REGENT_NOTIFY_COMMAND="$(ncmd)"
 expect_eq "$(ncount)" 0
 expect_eq "$(cat "$H/ticks.log" 2>/dev/null | grep -c ' NOTIFY ')" 0
 
+# ================================================================== the project's board (step.sh board_build)
+# the fixture has no ai/docs/ above, so no other case builds a board
+name="the board: built while the session runs, with the worktree's change, and once more after the lock is gone"
+fresh github
+mkdir -p "$P/ai/docs"
+issue 1 alice regent 2026-11-10T10:00:00Z "Add ping"
+scenario board "mkchange \"\$C\" Approved 0 2
+i=0; while [ \$i -lt 40 ] && ! cat '$S'/boards/*/data.js 2>/dev/null | grep -q '1-add-ping'; do sleep 0.5; i=\$((i + 1)); done
+cat '$S'/boards/*/data.js > '$S/board.during' 2>/dev/null
+result success 0.1 'AUTOPILOT: DONE'"
+tick REGENT_BOARDS="$S/boards" REGENT_AUTOPILOT_STOP_POLL=1 REGENT_AUTOPILOT_BOARD_EVERY=1
+expect_code 0
+expect_has "OUTCOME advanced propose"
+expect_not "Board:"
+grep -q '"lock":\["' "$S/board.during" 2>/dev/null && ok || bad "during the session: no board with the running tick"
+grep -q '1-add-ping' "$S/board.during" 2>/dev/null && ok || bad "during the session: the worktree's change is not on the board"
+grep -q '"lock":null' "$S"/boards/*/data.js 2>/dev/null && ok || bad "after the tick: the board still shows a running tick"
+grep -q '1-add-ping' "$S"/boards/*/data.js 2>/dev/null && ok || bad "after the tick: the change is not on the board"
+expect_eq "$(ls -d "$S"/boards/*/data.js 2>/dev/null | wc -l | tr -d ' ')" 1
+[ ! -e "$(ls -d "$H"/proj-*/ | head -n 1)lock" ] && ok || bad "the tick's lock is still there"
+
+name="the board: a tick with nothing to do refreshes it too"
+fresh github
+mkdir -p "$P/ai/docs"
+tick REGENT_BOARDS="$S/boards"
+expect_code 10
+grep -q '"lock":null' "$S"/boards/*/data.js 2>/dev/null && ok || bad "no board after an idle tick"
+
+name="the board: REGENT_DASHBOARD=0, the dashboard option off, shadow mode → none; the kill switch → the board shows it"
+for v in REGENT_DASHBOARD=0 CLAUDE_PLUGIN_OPTION_DASHBOARD=false; do
+  fresh github; mkdir -p "$P/ai/docs"
+  tick REGENT_BOARDS="$S/boards" "$v"
+  expect_code 10
+  [ ! -e "$S/boards" ] && ok || bad "$v: a board was built"
+done
+fresh github; mkdir -p "$P/ai/docs"; echo 'mode = shadow' >> "$P/ai/autopilot.conf"
+tick REGENT_BOARDS="$S/boards"
+expect_code 10
+[ ! -e "$S/boards" ] && ok || bad "shadow mode: a board was built"
+fresh github; mkdir -p "$P/ai/docs" "$H"; : > "$H/STOP"
+tick REGENT_BOARDS="$S/boards"
+expect_code 11
+grep -q "\"stop\":\"" "$S"/boards/*/data.js 2>/dev/null && ok || bad "kill switch: no board showing the stop"
+
+name="the board: a build that fails changes neither the outcome nor the exit code"
+fresh github; mkdir -p "$P/ai/docs"; : > "$S/boards-file"
+tick REGENT_BOARDS="$S/boards-file"
+expect_code 10
+expect_has "TICK 10 "
+
 echo "autopilot-tick.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
