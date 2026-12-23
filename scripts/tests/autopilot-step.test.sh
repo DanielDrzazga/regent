@@ -698,6 +698,17 @@ expect_json '.sandbox.credentials.envVars' '[{"name":"CLAUDE_CODE_OAUTH_TOKEN","
 cmp -s "$T/test.env" "$WTROOT/t-60-iso/.env.test" && ok || bad ".env.test is not the test_env_file"
 grep -qxF '.env.test' "$P/.git/info/exclude" && ok || bad ".env.test not in info/exclude"
 [ -z "$(git -C "$WTROOT/t-60-iso" status --porcelain)" ] && ok || bad ".env.test shows in git status"
+name="isolation: a committed env template stays readable, an uncommitted one and a spelled-out name do not"
+git -C "$P" worktree add -q -b regent/n-envt "$WTROOT/n-envt" master 2>/dev/null; mkdir -p "$WTROOT/n-envt/app"
+( cd "$WTROOT/n-envt" && echo A=1 > .env.example && echo B=1 > app/.env.sample && echo C=1 > .env.production && git add -f .env.example app/.env.sample .env.production \
+  && git commit -qm "chore: env" && echo D=1 > .env.template )
+rules_of() { (cd "$P" && REGENT_AUTOPILOT_HOME="$H" REGENT_AUTOPILOT_ENV="$T/none.env" "$BASH" -c '. "$1"; config_load >/dev/null || exit 9; WT=$2; isolation_settings "$3"' _ "$AP" "$WTROOT/n-envt" "$T/envt.json")
+  jq -c '[(.permissions.deny | map(select(startswith("Read(!")))), (.sandbox.filesystem.allowRead // [] | map(sub(".*/n-envt/"; "")))]' "$T/envt.json"; }
+conf
+v=$(rules_of); [ "$v" = '[["Read(!.env.example)","Read(!app/.env.sample)"],[".env.example","app/.env.sample"]]' ] && ok || bad "templates: $v"
+conf "isolation.deny_read = **/.env*,**/.env.example"
+v=$(rules_of); [ "$v" = '[["Read(!app/.env.sample)"],["app/.env.sample"]]' ] && ok || bad "spelled out: $v"
+
 name="isolation: rebuilt on every step — an empty network list and no test_env_file"
 conf "isolation.network ="
 scenario iso2 'result success 0.3 "AUTOPILOT: DONE"'
@@ -736,6 +747,24 @@ scenario deniedpark "mkchange \"\$C\" Approved 0 1; result success 0.2 'AUTOPILO
 step T-73 t-73-park --issue "$T/issue.md"
 expect_code 3; expect_has "OUTCOME needs-human propose "
 r=$(report_of); out=$(cat "$r" 2>/dev/null); expect_not "denials = warn"
+
+name="denials = park: only plain reads denied in an advanced DONE step → advanced, the calls in its report (#13)"
+READS='[{"tool_name":"Bash","tool_use_id":"x","tool_input":{"command":"cd src && cat a.ts b.ts"}},{"tool_name":"Read","tool_use_id":"y","tool_input":{"file_path":"/etc/hosts"}}]'
+scenario deniedreads "mkchange \"\$C\" Approved 0 1; result success 0.2 'AUTOPILOT: DONE' '$READS'"
+step T-73b t-73b-reads --issue "$T/issue.md"
+expect_code 0; expect_has "OUTCOME advanced propose "; expect_has "WARN  2 denied tool call(s) in an advanced step"
+r=$(report_of); out=$(cat "$r" 2>/dev/null); expect_has "Denied tool calls (plain reads only):"; expect_has "- Bash: cd src && cat a.ts b.ts"
+name="denials = park: a denied read in a step that did not advance → needs-human"
+scenario deniedreads2 "result success 0.2 'AUTOPILOT: DONE' '$READS'"
+step T-73c t-73c-reads --issue "$T/issue.md"
+expect_code 3; expect_has "OUTCOME needs-human propose "
+name="denials = park: a denied test run among plain reads → needs-human, naming the call that decided"
+MIXED='[{"tool_name":"Bash","tool_use_id":"x","tool_input":{"command":"cat a.ts"}},{"tool_name":"Bash","tool_use_id":"y","tool_input":{"command":"cd app && make test | tail -5"}}]'
+scenario deniedmixed "mkchange \"\$C\" Approved 0 1; result success 0.2 'AUTOPILOT: DONE' '$MIXED'"
+step T-73d t-73d-mixed --issue "$T/issue.md"
+expect_code 3; expect_has "OUTCOME needs-human propose "
+r=$(report_of); out=$(cat "$r" 2>/dev/null); expect_has "- Bash: cat a.ts"; expect_has "The others are plain reads; these decided:"
+[ "$(tail -n 1 "$r")" = "- Bash: cd app && make test | tail -5" ] && ok || bad "the last line is not the deciding call: $(tail -n 1 "$r")"
 
 # a question outranks the denied calls: the report opens with it, the calls follow (#12)
 QTEXT='Some findings.

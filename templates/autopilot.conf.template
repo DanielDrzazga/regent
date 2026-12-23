@@ -112,6 +112,7 @@ db_tasks = park                 # park | allow — an open [DB] task waits for r
 scope = park                    # park | warn — files outside design.md's Affected Files (warn: a line in the MR)
 security_stage = required       # required | conditional — a PASS counts only with the security stage run
 denials = park                  # park | warn — denied tool calls in a step that advanced and ended DONE
+                                # (plain reads never park such a step; park: every other call does)
 # triage (docs/autopilot.md#triage): a cheap read-only session per new issue — size, type, areas, open questions
 triage = leftover               # off | leftover | always — leftover: only a remainder too small for any cycle step
 triage.model = haiku            # the model of the triage session

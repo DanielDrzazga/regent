@@ -1437,7 +1437,8 @@ model's good behavior:
   `make`, `git`, `npm`, `ls`, `cat`, `wc`, `head`, `tail`, `grep`, `sort`, `diff`, `mkdir` — text tools that run no other
   program; not `sed` or `find`, whose `e` flag and `-exec` would run any command past the list, and no interpreter
   such as `python3`) — every other call is denied, and a step whose result lists denied
-  calls is parked (`denials = warn`: not when it advanced and ended `DONE` — [steps](#steps)). There is no network
+  calls is parked (not when it advanced and ended `DONE` and the calls were [plain reads](#denied-calls), or with
+  `denials = warn`). There is no network
   tool, and a `git push` from a session would find neither the network
   (only `isolation.network` hosts) nor `~/.ssh` or the bot's credential ([isolation](#isolation)). Widen `allowed_tools` with the project's own test and build commands
   only; `bypassPermissions` turns all of this off. `mkdir` makes directories and runs nothing else; the archive
@@ -1589,7 +1590,7 @@ Claude Code documentation (code.claude.com, read 2026-11-17, Claude Code 2.1.323
 
 | Key | Value | Source page |
 | --- | --- | --- |
-| `permissions.deny` | `Read(<p>)` and `Edit(<p>)` for each `isolation.deny_read` item: `~/…` as it is, `/abs` as `//abs` (a single `/` would anchor at the settings file's directory), anything else relative to the worktree (gitignore globs); the same for the env file and the whole `autopilot.d/` directory of per-project env files next to it; `Edit(//<worktree>/.autopilot/**)`; with `test_env_file` a last `Read(!.env.test)` carve-out | permissions.md → Read and Edit |
+| `permissions.deny` | `Read(<p>)` and `Edit(<p>)` for each `isolation.deny_read` item: `~/…` as it is, `/abs` as `//abs` (a single `/` would anchor at the settings file's directory), anything else relative to the worktree (gitignore globs); the same for the env file and the whole `autopilot.d/` directory of per-project env files next to it; `Edit(//<worktree>/.autopilot/**)`; `Read(!<path>)` for each committed env template (below); with `test_env_file` a last `Read(!.env.test)` carve-out | permissions.md → Read and Edit |
 | `sandbox.enabled` | `true` — Bash commands and their children run in the OS sandbox: writes only in the working directory (the worktree; for a linked worktree also the main repository's `.git`, without its `hooks` and `config`) and the per-user temp directory | sandboxing.md, settings-reference.md → `sandbox` |
 | `sandbox.failIfUnavailable` | `true` (`false` on native Windows) — a session refuses to start rather than run Bash unsandboxed | settings-reference.md |
 | `sandbox.autoAllowBashIfSandboxed` | `false` — the allow-list still decides every Bash command (the default was `true` before 2.1.324) | settings-reference.md |
@@ -1597,13 +1598,19 @@ Claude Code documentation (code.claude.com, read 2026-11-17, Claude Code 2.1.323
 | `sandbox.network.allowedDomains` | the `isolation.network` hosts (empty → none) | sandboxing.md → Network isolation |
 | `sandbox.network.strictAllowlist` | `true` — any other host is refused, honored from `--settings` (from Claude Code 2.1.219 as read in the docs, not measured: `doctor` WARNs on an older version) | sandboxing.md → Network isolation |
 | `sandbox.credentials.envVars` | `CLAUDE_CODE_OAUTH_TOKEN` with `mode: deny` — unset for Bash commands (the `claude` process keeps it) | sandboxing.md → Protect credentials |
-| `sandbox.filesystem.allowRead` | `<worktree>/.env.test`, only with `test_env_file` | settings-reference.md → `sandbox.filesystem` |
+| `sandbox.filesystem.allowRead` | the committed env templates, and `<worktree>/.env.test` with `test_env_file` | settings-reference.md → `sandbox.filesystem` |
 
 Claude Code adds the `Read`/`Edit` deny rules to the sandbox's `denyRead`/`denyWrite`, so a denied path is closed
 to the file tools, to the file commands it recognizes in Bash (`cat`, `head`, redirections) and, at the OS level, to
 every sandboxed process. A blocked network call fails in the command (curl: `CONNECT tunnel failed, response 403`,
 with a `sandbox_violations` note); a denied read is a `permission_denials` entry — the session goes on, and the
-judgement parks a step whose result lists denials (`denials = park`).
+judgement parks a step whose result lists denials that are not [plain reads](#denied-calls) (`denials = park`).
+
+**Env templates.** The default `**/.env*` also matches `.env.example`, `.env.sample`, `.env.template` and `.env.dist`.
+On Linux the sandbox puts `/dev/null` over a denied file, so `git status` showed a committed template as modified and
+`git diff` failed on it (measured 2026-12-22). A template that is committed stays readable: anyone with the repository
+has it already. Writing it stays denied, and so does reading an uncommitted one, or a name that `isolation.deny_read`
+spells out (`**/.env.example`).
 
 **Env files.** A new worktree has no untracked files of the checkout, so no `.env` reaches it. `test_env_file`
 (`~/…`, absolute, or relative to the project root) is copied into the worktree as `.env.test` when it has none, and
@@ -1963,7 +1970,7 @@ may overshoot it by one turn; the ledger records the real `total_cost_usd`.
 | uncommitted changes in the worktree                                                     | `failed`                                      |
 | killed by the timeout · no result line · `subtype` other than `success`                 | an attempt                                    |
 | final line `AUTOPILOT: NEEDS HUMAN` with a `## NEEDS HUMAN` section (or without one, when no call was denied) | `needs-human`, the section; denied calls are listed below it, whatever `denials` says |
-| `permission_denials` not empty                                                          | `needs-human`, the denied calls listed. With `denials = warn` only when the step did not advance or its final line is not `AUTOPILOT: DONE`; otherwise the checks below go on, and an `advanced` outcome carries `Denied tool calls (denials = warn):` with the list in its report, a `WARN  <n> denied tool call(s) in an advanced step` line and ` · <n> denied tool calls` in its `<step> done` comment |
+| `permission_denials` not empty                                                          | `needs-human`, the denied calls listed. When the step advanced and its final line is `AUTOPILOT: DONE`, and every denied call was a [plain read](#denied-calls) or `denials = warn`, the checks below go on instead: an `advanced` outcome carries `Denied tool calls (plain reads only):` (or `(denials = warn):`) with the list in its report, a `WARN  <n> denied tool call(s) in an advanced step` line and ` · <n> denied tool calls` in its `<step> done` comment |
 | final line `AUTOPILOT: FAILED`                                                          | an attempt                                    |
 | verify → a new `Verdict: PASS` without the security stage run (`security_stage = required`, [park rules](#park-rules)) | an attempt — the next verify is told the stage is required |
 | the expected state: propose → `proposal.md` committed and `sdd-check.sh change` OK; apply → more tasks `[x]`; verify → a new verdict; rework → a `## Replies` line per comment id and an open task in a new Fixes round, or only declines with a green pipeline (`.autopilot/replies.md` written); archive (`in-mr`) → `ai/changes/<change>/` gone and the archived directory committed (`sdd-check.sh postmerge <change>` on a copy passes) | `advanced` (the step's attempts reset) |
@@ -1976,9 +1983,24 @@ An `archive` step of `archive = in-mr` ends differently ([archive](#in-the-mr)):
 outcome, a write outside the profile included, rolls the branch back to where the step started (`rolled back <n>
 archive commit(s), tip was <sha>`), so the "branch is not pushed" of the last row reads "the branch is as it was".
 
-`denials = park` (the default) stays strict because a denied call may be a skipped test run, and the verdict would
-then rest on less evidence; `warn` suits a project whose `allowed_tools` is known to be narrower than what the skills
-try first. The park rules and the write-profile check run after it either way.
+#### Denied calls
+
+`denials = park` (the default) is strict because a denied call may be a skipped test run, and the verdict would
+then rest on less evidence. A denied **plain read** is no such call: the session went without a look at a file, which
+its own work shows. So a step that advanced and ended `DONE` is parked only for the other calls
+(`scripts/autopilot/denials.sh`):
+
+| Denied call | |
+| --- | --- |
+| `Read`, `Grep`, `Glob`, or a Bash command made only of read-only programs (`cd … && cat …`, `git diff --stat $(git merge-base …)`, a loop over `cat`, `2>/dev/null`) | plain read — the step goes on, the call is in its report |
+| anything that runs or writes: a test, a lint, a build, an install, a redirection to a file, `sed -i`, `find -exec`, `git add` | parks |
+| a program or a construct the check does not know (a script, a here-document, backticks, a background job) | parks |
+| a read of a secret path (`.env`, `~/.ssh`, `~/.aws`, `.netrc`, …) | parks: a person should see it |
+
+`denials = warn` lets every kind through; it suits a project whose `allowed_tools` is known to be narrower than what
+the skills try first. The park rules and the write-profile check run after it either way. Most denied calls come from
+subagents, so a `regent:` subagent of an unattended session gets the one-simple-command rule too
+(`scripts/hooks/session-context.sh`).
 
 A `needs-human` or `failed` report that leaves uncommitted files in the worktree (a write outside the profile,
 "uncommitted changes", a stopped session) ends with `Removing the label sets them aside on <host> (kept under
@@ -2165,7 +2187,7 @@ and the project, after the `PICK` line of the step it chose:
 
 Common causes:
 
-- **Every step parks with denied calls** — the project's test or build command is not in `allowed_tools` (the
+- **Steps park with denied calls** — the project's test or build command is not in `allowed_tools` (the
   report lists the denied commands); add it, e.g. `Bash(./gradlew:*)`. A step that does its work anyway with the
   allowed tools can go on with `denials = warn`.
 - **Sessions fail to authenticate when scheduled, but work by hand** — the job has no access to your login: put
@@ -2459,6 +2481,7 @@ Paging (GitHub, GitLab): `per_page=100&page=n` until a page has fewer items than
 | `scripts/autopilot/projects.sh` | sourced: [several projects](#several-projects-on-one-machine) — the projects file, `tick --all` (the global lock, each project's candidate, the order, one step), `status --all`, `report --all` |
 | `scripts/autopilot/paths.sh`    | sourced (by `autopilot.sh` and the guard hook): the [write profiles](#permissions) — glob matching, path normalization, `profile_allows` |
 | `scripts/autopilot/rules.sh`    | sourced: the [park rules](#park-rules) — dependencies, `[DB]` tasks, scope, the security stage; `rule_active` reads their switches |
+| `scripts/autopilot/denials.sh`  | sourced: which [denied calls](#denied-calls) of a session are plain reads — a small parser of shell commands |
 | `scripts/hooks/autopilot-guard.sh` | the `PreToolUse` hook for the write tools: blocks a write outside the step's [profile](#permissions) when `REGENT_AUTOPILOT=1` |
 | `scripts/autopilot/audit.sh`    | sourced (by `autopilot.sh` and the audit hook): the [audit log](#audit-log) — the masking, the summary, the MR block, the stored copy, its checksum and `.sums` record; `audit`, `audit verify` |
 | `scripts/hooks/autopilot-audit.sh` | the async `PostToolUse` / `PostToolUseFailure` hook: one masked JSON line per tool call of an autopilot session in `.autopilot/audit.jsonl` |

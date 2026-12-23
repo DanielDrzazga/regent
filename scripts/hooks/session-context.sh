@@ -16,7 +16,9 @@
 # hooks/hooks.json uses sdd and autopilot only: nothing is injected outside an SDD project. The session gets role.md,
 # sdd.md, sdd-map.md, subagent.md (and autopilot.md, autopilot-steps.md, unattended); a regent: subagent gets
 # subagent.md only. With subagent.md come the lines "SDD directory: <dir>/ …" when .claude/regent.conf sets a valid
-# dir other than ai, and "Artifact language: <code> …" when it sets a valid language other than en.
+# dir other than ai, and "Artifact language: <code> …" when it sets a valid language other than en; for a regent:
+# subagent of an unattended session (REGENT_AUTOPILOT=1) also the "Unattended session" line — one simple command per
+# Bash call: a subagent does not get autopilot.md, and its denied calls are the session's.
 #
 # Usage (hooks/hooks.json):  bash "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/session-context.sh" <session|subagent> <always|sdd> <file>
 #   e.g. session-context.sh session sdd role.md
@@ -62,6 +64,9 @@ content() {
     [ "$SD" = ai ] || printf '%s\n' "SDD directory: $SD/ — every ai/ path in Regent's instructions means $SD/ (see \"SDD directory\" in the rules)."
     lang=$(conf_language "$PROJECT")
     [ "$lang" = en ] || printf '%s\n' "Artifact language: $lang — see the \"Language\" rule."
+  fi
+  if [ "$event" = subagent ] && [ "$file" = subagent.md ] && [ "${REGENT_AUTOPILOT-${EVAL_REGENT_AUTOPILOT:-}}" = 1 ]; then
+    printf '%s\n' "Unattended session: only listed commands are allowed, and each is matched on its own. Run one simple command per Bash call — no ;, &&, |, loops, \$(…), variables or \"cd … &&\" — with paths from the working directory. Look at files with Read, Grep and Glob (several calls in one turn), not with cat, sed or find. A denied call concerns only that command: use an allowed one."
   fi
   # scope autopilot: the step's parameters, validated — context/autopilot.md reads them from this line (once: with
   # autopilot.md only)
