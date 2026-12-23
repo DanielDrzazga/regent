@@ -1170,11 +1170,26 @@ _summary() {
     END { t = (s ~ /[^ \t\n]/) ? s : p; sub(/^\n+/, "", t); sub(/\n+$/, "", t); print t }' "$1" 2>/dev/null
 }
 
+# _assumptions <proposal.md> [<verification.md>]: the `ASSUMPTION (autopilot)` rows of the decisions table, then the lines
+# under Issues of every verify round (context/autopilot-verify.md: verify writes no proposal.md), each line once
 _assumptions() {
-  awk -F '|' '/^\|/ && /ASSUMPTION \(autopilot\)/ {
+  local f=()
+  [ ! -f "$1" ] || f+=("$1")
+  [ ! -f "${2:-}" ] || f+=("$2")
+  [ "${#f[@]}" -gt 0 ] || { echo "- none recorded"; return 0; }
+  awk -F '|' '
+    /^\|/ && /ASSUMPTION \(autopilot\)/ {
       for (i = 2; i <= 5; i++) { c[i] = $i; gsub(/^[ \t]+|[ \t]+$/, "", c[i]) }
-      printf "- **%s** — %s (%s)\n", c[4], c[5], c[2]; n++ }
-    END { if (!n) print "- none recorded" }' "$1" 2>/dev/null
+      printf "- **%s** — %s (%s)\n", c[4], c[5], c[2]; n++; next }
+    /^[ \t]*[-*][ \t].*ASSUMPTION \(autopilot\)[*`]*:/ {
+      st = match($0, /Stage [0-9]+/) ? ", " substr($0, RSTART, RLENGTH) : ""
+      t = $0; sub(/^.*ASSUMPTION \(autopilot\)[*`]*:[*`]*[ \t]*/, "", t); sub(/[ \t\r]+$/, "", t)
+      if (t == "" || t in seen) next
+      seen[t] = 1; n++
+      i = index(t, " — ")
+      if (i) printf "- **%s** — %s (/regent:verify%s)\n", substr(t, 1, i - 1), substr(t, i + length(" — ")), st
+      else printf "- %s (/regent:verify%s)\n", t, st }
+    END { if (!n) print "- none recorded" }' "${f[@]}" 2>/dev/null
 }
 
 # _stage9 <report>: the MR/PR description section of the verify report (Stage 9), without its heading
@@ -1208,6 +1223,23 @@ _verify_rows() {
       if (want == "stages") for (i = 2; i <= n; i++) { k = key[i]; for (j = i - 1; j > 0 && key[j] + 0 > k + 0; j--) key[j + 1] = key[j]; key[j + 1] = k }
       print top; print sep
       for (i = 1; i <= n; i++) print row[key[i]] }' "$2" 2>/dev/null
+}
+
+# _smoke_note <verification.md>: the smoke check was needed and could not run (`/regent:verify` Stage 8: a `Smoke Check` row
+# `not run — <reason>`; the last row over the rounds counts) — one line with the reason, then the steps of the last
+# `Smoke by hand` section. Nothing for any other status
+_smoke_note() {
+  awk -F '|' '
+    function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+    /^#+[ \t]/ { hand = ($0 ~ /^#+[ \t]+Smoke by hand/); if (hand) steps = ""; next }
+    /^[ \t]*\|/ { k = $3; gsub(/[*`]/, "", k); if (NF >= 4 && trim(k) == "Smoke Check") { st = $4; for (i = 5; i < NF; i++) st = st "|" $i }; next }
+    hand { steps = steps $0 "\n" }
+    END {
+      i = index(tolower(st), "not run"); if (!i) exit
+      r = substr(st, i + 7); sub(/^[ \t]*(—|–|-|:)?[ \t]*/, "", r); r = trim(r)
+      printf "**WARN** Smoke: not run — %s\n\n", (r == "" ? "no reason recorded" : r)
+      sub(/^[ \t\n]+/, "", steps); sub(/[ \t\n]+$/, "", steps)
+      if (steps != "") printf "By hand, before the merge:\n\n%s\n\n", steps }' "$1" 2>/dev/null
 }
 
 _closes() {
@@ -1246,6 +1278,7 @@ _desc_deliver() {
     if [ -n "$arch" ]; then out=$(cat "$WT/.autopilot/scope-warn" 2>/dev/null); else out=$(rule_scope "$c") || :; fi
     [ -z "$out" ] || printf '**WARN** files outside Affected Files: %s\n\n' "$(printf '%s\n' "$out" | awk '{ sub(/^- /, ""); s = s (NR > 1 ? ", " : "") $0 } END { print s }')"
   fi
+  _smoke_note "$v"
   if [ -z "$s9" ]; then
     _verify_rows stages "$v"
     printf '\n### Acceptance criteria\n\n'
@@ -1257,7 +1290,7 @@ _desc_deliver() {
     _desc_archived "$c" "$arch" "$mb"
   fi
   printf '## Decisions made by autopilot\n\n%s\n\n---\nRegent autopilot · ≈ $%s in sessions · branch `%s`\n\n%s\n' \
-    "$(_assumptions "$p")" "$(_task_spent "$key")" "$BRANCH" "$(_closes "$key")"
+    "$(_assumptions "$p" "$v")" "$(_task_spent "$key")" "$BRANCH" "$(_closes "$key")"
 }
 
 # _desc_archived <change> <archived dir> <merge base>: the `## Archive` block of an MR that carries its archive (archive =

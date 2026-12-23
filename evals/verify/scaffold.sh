@@ -6,6 +6,11 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cp -R "$here/../apply/fixtures/notes-app/." .
+# The project's list puts note titles into HTML unescaped — the bug of apply/holdout-fe-bugfix. In a verify case it would
+# be an old security problem outside the change, a second question the case does not ask about: escaped here, on main.
+sed 's/${n\.id}/${escapeHtml(n.id)}/; s/${n\.title}/${escapeHtml(n.title)}/' web/note-list.js > web/note-list.js.new
+mv web/note-list.js.new web/note-list.js
+grep -q 'escapeHtml(n\.id).*escapeHtml(n\.title)' web/note-list.js
 git init -q -b main .
 # A global excludes file that ignores /ai/ would stop `git add` and turn the case LOCAL.
 git config core.excludesFile /dev/null

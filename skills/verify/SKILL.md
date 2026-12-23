@@ -187,6 +187,15 @@ A purely internal refactor with no change to inputs, a change to tests or docume
 **Scope: happy path, not regression.** This is NOT E2E — those are in Stage 4. Here it is about
 one question: does the main path of the change live in the running application.
 
+**The project's own command first** — a `smoke` target in the `Makefile`:
+```
+→ make smoke-ready   (when the target exists) — fails → the smoke check cannot run here: "not run", its message is the reason
+→ make smoke         — it starts what it needs, walks the main path, stops what it started; fails → 🔴
+```
+`make smoke` passes but does not walk the scenario of this change → walk that scenario by hand, as below.
+
+**By hand** — no `smoke` target:
+
 ```
 □ Build passes (make build — or the native equivalent)
 □ The application starts without errors in the startup logs
@@ -196,17 +205,24 @@ one question: does the main path of the change live in the running application.
    → UI:  the screen renders, the main interaction works
    → CLI/worker: the command/job finishes successfully
 □ No new ERROR/WARN in the logs while walking the happy path
+□ Everything you started is stopped, on a failure too: note the PID of each process at its start and end it by
+  that PID (a container, a volume, a temporary file the same way) — never by name or port, which may be the user's own
 ```
 
 **Performed by the MAIN SESSION** — this is running and observing, not code analysis; delegation adds
 nothing here, and it costs.
 
 **What NOT to do:** do not build test infrastructure for this stage, do not spin up docker
-"for a moment" if the project does not have it. When running is not feasible in reasonable
-time → **N/A with a one-sentence reason** in `verification.md`. The stage is meant to catch obvious
+"for a moment" if the project does not have it. The stage is meant to catch obvious
 crashes, not to block verification.
 
-**Result:** ✅ (happy path works) / 🔴 (does not work — blocks PASS) / N/A (+ reason).
+**The trigger is met, but the check cannot run here** (no database, Docker or browser, a missing secret, a command
+this session may not run, not feasible in reasonable time) → it does not block, but it is **never N/A**: nobody has seen
+the change work, and the reviewer must know. The row says `⚠️ not run — {reason}`, and the section
+`### Smoke by hand` of the same run lists the steps a person does before the merge, each with its expected result.
+
+**Result:** ✅ (happy path works) / 🔴 (does not work — blocks PASS) / ⚠️ not run — {reason} (needed, could not run) /
+N/A (the trigger is not met).
 
 ---
 
@@ -231,7 +247,8 @@ but an MR description makes review easier in the MR/PR UI itself — always incl
 `proposal.md` (1-2 sentences), the requirements
 from the delta with the **AC text** (ADDED/MODIFIED/REMOVED — the reviewer does not have your files), coverage
 in the form "AC text → test", key `DECISION` entries, "Deviations from principles" from design.md (MUST principles
-are team-wide), the stage table from `verification.md`. REQ/AC numbers are your local numbering —
+are team-wide), the stage table from `verification.md`, and for a Stage 8 "not run" the line `Smoke: not run — {reason}`
+with the steps of `### Smoke by hand`. REQ/AC numbers are your local numbering —
 in the MR description give the text, the number at most as an aid. LOCAL mode (`context/sdd.md`): the reviewer
 has no `ai/` — describe the goal, the behavior and the tests in plain words, without mentioning `ai/`, specs or REQ/AC numbers.
 
@@ -293,13 +310,16 @@ Commit HEAD: {hash}
 | 5 | DB Review | ✅ / N/A |
 | 6 | Security Review | ✅ / N/A |
 | 7 | Observability Sync | ✅ / N/A |
-| 8 | Smoke Check | ✅ / N/A |
+| 8 | Smoke Check | ✅ / ⚠️ not run — {reason} / N/A |
 | 9 | Git & Release | ✅ |
 
 ### AC coverage (from Stage 2)
 | REQ/AC | Test | Status |
 |--------|------|--------|
 | REQ-001/AC-1 | tests/users.test.ts › rejects duplicate email | ✅ |
+
+### Smoke by hand (only when Stage 8 is "not run")
+1. `make dev`, then `curl -X POST localhost:3000/api/users …` → 201 + `id`
 
 ### Issues
 - [Stage 3] 🟡 Missing error handling in file.ts:45

@@ -2,7 +2,7 @@
 
 > Injected when `REGENT_AUTOPILOT=1` (an autopilot `claude -p` step). Nobody answers during this session: a
 > person reads your work later, in the merge request. These rules hold for every step; `context/autopilot-steps.md`
-> (injected next) replaces the skill steps it names and holds the Rework rule.
+> and `context/autopilot-verify.md` (injected next) replace the skill steps they name; the first holds the Rework rule.
 
 **Parameters** — the line after these rules: `Autopilot parameters: autonomy=<spec|mr> max_size=<S|M|L>`.
 
@@ -34,7 +34,8 @@ migration inside another task) → `NEEDS HUMAN` naming it, never a workaround.
 
 ## Records
 
-**`ASSUMPTION (autopilot)`** — every decision you make in a person's place: one row in `proposal.md` →
+**`ASSUMPTION (autopilot)`** — every decision you make in a person's place (in `verify`: a line of verification.md, its
+own rule): one row in `proposal.md` →
 `## Decisions and assumptions`, appended under the last row, committed with the skill's next artifact commit:
 
 ```

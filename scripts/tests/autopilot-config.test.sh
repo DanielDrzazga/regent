@@ -617,6 +617,24 @@ load; expect_code 0
 expect_has 'notify.command = ~/bin/regent-notify.sh "$@"'
 grep -q '^notify.command =' "$TEMPLATE" && ok || bad "the template has no notify.command line"
 
+name="doctor: smoke — no target → INFO; with one: OK, or WARN with the last line of a failing smoke-ready; the runner's secrets stay out; make smoke never runs"
+good_conf "git.push_url = https://git.example.com/acme/app.git"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "INFO  smoke: no \`make smoke\`"
+printf '.PHONY: smoke\nsmoke := no target\ntest: smoke.txt\n' > "$P/Makefile"
+run "$(at 0 23 0)" doctor; expect_has "INFO  smoke: no \`make smoke\`"
+printf 'smoke:\n\t@touch smoke.ran\n' > "$P/Makefile"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "OK smoke: make smoke (no smoke-ready target"
+printf 'smoke: smoke-ready\n\t@touch smoke.ran\nsmoke-ready:\n\t@test -z "$$REGENT_TRACKER_TOKEN"\n' > "$P/Makefile"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "OK smoke: make smoke, its requirements are met on this host"
+printf 'smoke:\n\t@touch smoke.ran\nsmoke-ready:\n\t@echo checking; echo "no database on port 5432"; exit 1\n' > "$P/Makefile"
+run "$(at 0 23 0)" doctor; expect_code 0
+expect_has "WARN  smoke: make smoke cannot run on this host — no database on port 5432; the MRs"
+[ ! -e "$P/smoke.ran" ] && ok || bad "doctor ran make smoke"
+rm -f "$P/Makefile"
+
 name="doctor: notify — off with the command empty; the first word found on PATH or by path, ~ expanded; not found → WARN; the rest of the command is never printed"
 good_conf "git.push_url = https://git.example.com/acme/app.git"
 run "$(at 0 23 0)" doctor; expect_code 0

@@ -1,13 +1,13 @@
 # Autopilot extensions — permissions and further features
 
-Status: proposal · Base: [`autopilot.md`](autopilot.md) (Prompts 0–8) · Date: 2026-11-15
+Status: **built** — every packet below, released from 2.0.0 on; kept as history with an "As built" note per packet, the current behavior is in [autopilot.md](../autopilot.md) · Base: [`autopilot.md`](autopilot.md) (Prompts 0–8) · Date: 2026-11-15
 
 [`autopilot.md`](autopilot.md) builds the core: a runner that takes a labeled issue, runs the SDD cycle
 unattended and opens an MR. This file is the second layer: **what limits the unattended model more tightly
 than a tool allow-list**, and **what makes autopilot useful beyond "one issue → one MR"**.
 
 Every extension has: the problem, the design (contracts, config keys, labels), and a ready prompt for Opus at
-medium effort. Nothing here is started. Read `autopilot.md` first — terms defined there (tick, step, outcome,
+medium effort. Read `autopilot.md` first — terms defined there (tick, step, outcome,
 park, runnable, the adapter interface, the label states, `limits_remaining_usd`) are used here without repeating them.
 
 ## Overview

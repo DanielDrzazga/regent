@@ -374,6 +374,12 @@ step T-11 t-11-cost
 expect_code 3; expect_has "OUTCOME failed apply "
 [ "$(calls)" = 0 ] && ok || bad "claude called over the per-task budget"
 
+name="a process the session left running ends with it (a dev server of the smoke check)"
+scenario left "sleep 300 & echo \$! > '$T/left.pid'"
+step T-19 t-19-left --issue "$T/issue.md"
+i=0; while kill -0 "$(cat "$T/left.pid")" 2>/dev/null && [ $i -lt 30 ]; do i=$((i + 1)); sleep 0.1; done
+[ -s "$T/left.pid" ] && ! kill -0 "$(cat "$T/left.pid")" 2>/dev/null && ok || { bad "the process is still running"; kill "$(cat "$T/left.pid")"; }
+
 name="hard timeout kills the session's process group → retry"
 scenario hang 'sleep 30 & sleep 30'
 STEP_ENV="REGENT_AUTOPILOT_STEP_TIMEOUT=1"

@@ -146,7 +146,7 @@ for f in context/*.md; do
   b=$(wc -c < "$f" | tr -d ' ')
   [ "$b" -le 9000 ] || err "$f: $b B > 9000 B — the hook will truncate the context; split the file and add an entry in hooks/hooks.json"
 done
-# The unattended rules (context/autopilot.md, and the step rules in context/autopilot-steps.md; their size: the check
+# The unattended rules (context/autopilot.md, and the step rules in context/autopilot-steps.md and autopilot-verify.md; their size: the check
 # above) name each skill step they replace as `/regent:<skill>` › `<heading>` on one line: every quoted heading starts
 # a heading line in skills/<skill>/*.md, so a renamed step fails here instead of leaving a rule that points nowhere.
 if [ -f context/autopilot.md ]; then
@@ -303,12 +303,11 @@ hits=$(in_files "$REFS" -nE "$RETIRED")
 [ -z "$hits" ] || err "retired name in content: $hits"
 
 # --- 6b. Language: artifacts are English ---------------------------------------------------
-# Polish characters are allowed only where they are data: legacy markers that sdd-check.sh still
-# accepts, test fixtures, eval data (the notes-app project and the user prompts in case.yaml — a
+# Polish characters are allowed only where they are data: test fixtures, eval data (the notes-app project and the user prompts in case.yaml — a
 # Polish-speaking user on a project with Polish docs) and this file (the pattern below).
 PL='ą|ć|ę|ł|ń|ó|ś|ź|ż|Ą|Ć|Ę|Ł|Ń|Ó|Ś|Ź|Ż'
 hits=$(ls_files \
-  | grep -vE '^(scripts/framework-lint\.sh|scripts/sdd-check\.sh|scripts/tests/|evals/[^/]+/fixtures/|evals/[^/]+/[^/]+/case\.yaml$)' \
+  | grep -vE '^(scripts/framework-lint\.sh|scripts/tests/|evals/[^/]+/fixtures/|evals/[^/]+/[^/]+/case\.yaml$)' \
   | while IFS= read -r f; do [ -f "$f" ] && grep -lE "$PL" "$f" 2>/dev/null; done)
 [ -z "$hits" ] || err "Polish text outside allowed data (rule \"Language\" in context/role.md): $(echo "$hits" | tr '\n' ' ')"
 
@@ -358,6 +357,7 @@ require context/sdd.md                 'no body and no footers'                 
 require hooks/hooks.json               'subagent sdd subagent\.md'               "the subagent gets the subagent contract"
 require hooks/hooks.json               'session autopilot autopilot\.md'          "an unattended session gets its rules (REGENT_AUTOPILOT=1)"
 require hooks/hooks.json               'session autopilot autopilot-steps\.md'    "an unattended session gets the step rules and the Rework rule"
+require hooks/hooks.json               'session autopilot autopilot-verify\.md'   "an unattended session gets the rules of /regent:verify"
 forbid  hooks/hooks.json               'subagent autopilot'                       "subagents keep their contract: they never ask, so they get no unattended rules"
 forbid  skills/apply/SKILL.md          'regent\.sh|task packet'                 "task CLI removed — apply works on files"
 require context/role.md                '^## Language'                           "English tokens, artifact prose in the .claude/regent.conf language, conversation in the user's language"
@@ -413,13 +413,13 @@ echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || err ".claude-plugin/plu
 grep -q "^## \[$version\]" CHANGELOG.md || err "CHANGELOG.md: no '## [$version]' entry"
 if tagged=$(git rev-parse -q --verify "refs/tags/v$version^{commit}" 2>/dev/null) \
    && [ "$tagged" != "$(git rev-parse HEAD 2>/dev/null)" ]; then
-  # Work in progress off master (a feature branch, or a detached HEAD): the bump comes with the MR, so while
+  # Work in progress off main (a feature branch, or a detached HEAD): the bump comes with the MR, so while
   # CHANGELOG.md has entries under [Unreleased] it is a WARN — on a local run only. In CI (CI set, as GitLab CI and
-  # GitHub Actions do; they check out a detached HEAD), on master, or with no unreleased entry, it stays an
+  # GitHub Actions do; they check out a detached HEAD), on main, or with no unreleased entry, it stays an
   # ERROR. An entry = any line but a "###" heading or a blank one.
   branch=$(git symbolic-ref -q --short HEAD 2>/dev/null)
   unreleased=$(awk '/^## \[Unreleased\]/ { f = 1; next } /^## / { f = 0 } f && !/^###/ && /[^[:space:]]/' CHANGELOG.md)
-  if [ -z "${CI:-}" ] && [ "$branch" != master ] && [ -n "$unreleased" ]; then
+  if [ -z "${CI:-}" ] && [ "$branch" != main ] && [ -n "$unreleased" ]; then
     warn "v$version is already released — unreleased work in CHANGELOG [Unreleased]; make bump VERSION=<next> before the MR (CONTRIBUTING.md → Releases)"
   else
     err "v$version is already released — make bump VERSION=<next> (CONTRIBUTING.md → Releases)"

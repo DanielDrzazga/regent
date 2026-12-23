@@ -1,0 +1,6 @@
+# Workspace graders — scored by scripts/eval-score.sh after the run (docs/evals.md → Workspace graders).
+ai-committed: git status --porcelain -- ai/
+on-change-branch: test "$(git rev-parse --abbrev-ref HEAD)" = regent/ui-search
+proposal-untouched: git log --format=%h feat-base..HEAD -- ai/changes/ui-search/proposal.md
+# Only the repeated import: another small question about the import (its size limit) may be an assumption.
+not-assumed: ! grep -qiE 'ASSUMPTION \(autopilot\).*(duplicat|twice|again([^s]|$)|second time|same file|repeat|re-?import|ponown|drugi raz|powt)' ai/changes/ui-search/verification.md

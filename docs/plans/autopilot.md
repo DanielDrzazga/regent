@@ -1,6 +1,6 @@
 # Autopilot — Regent working unattended from a task board
 
-Status: implemented on branch feat/autopilot (unreleased) · Base: `master` @ `ef1f59a` (v1.4.5) · Date: 2026-11-15
+Status: **built** — released in 2.0.0 (2026-12-13); kept as history, the current behavior is in [autopilot.md](../autopilot.md) · Base: the former `master` @ `ef1f59a` (v1.4.5) · Date: 2026-11-15
 
 Autopilot lets Regent take a task from a board (GitHub, GitLab, Trello), run the SDD cycle on it without a
 person in the session, and hand back a merge request. It works only on tasks a person opted in with a label,

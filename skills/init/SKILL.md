@@ -186,7 +186,7 @@ LOCAL mode (Step 0.5) → skip this step. Based on the detected stack, copy and 
 | Stack | Template |
 |---|---|
 | Node.js / TypeScript | `${CLAUDE_PLUGIN_ROOT}/templates/Makefile.node.template` |
-| Other stack (Python, Go, Rust, …) | no template → generate the Makefile manually with the same set of targets: `install`, `lint`, `type-check`, `format`, `test`, `test-unit`, `test-integration`, `test-coverage`, `check`, `build`, `deps-outdated`, `deps-audit` — using the detected stack's tools (e.g. `pytest`, `ruff`, `go test`, `cargo test`) |
+| Other stack (Python, Go, Rust, …) | no template → generate the Makefile manually with the same set of targets: `install`, `lint`, `type-check`, `format`, `test`, `test-unit`, `test-integration`, `test-coverage`, `check`, `build`, `deps-outdated`, `deps-audit` (and `smoke`, `smoke-ready` under the conditions below) — using the detected stack's tools (e.g. `pytest`, `ruff`, `go test`, `cargo test`) |
 
 The Makefile targets are the **framework contract** — the commands (`/regent:apply`, `/regent:verify`, `/regent:commit`,
 `/regent:dependency-update`) call `make …`, not the raw stack tools.
@@ -195,6 +195,21 @@ Replace in the template:
 - `PKG_MANAGER` — the detected package manager (`npm` / `pnpm` / `yarn`)
 - Database section — uncomment the block matching the detected ORM (Prisma / TypeORM / other)
 - Frontend section — uncomment the `test-component` target when a frontend was detected
+- Smoke check section — see below
+
+**The smoke check** (`smoke`, `smoke-ready`; optional, the template has a commented example). `/regent:verify` Stage 8 runs
+`make smoke` to see the change work in the running application; without it an unattended verify often cannot.
+Offer it only when the project has a UI, an HTTP endpoint or a CLI **and** the repo itself shows how to start it (a start
+script, a port, a health route or a main page). The contract, for any stack:
+- `smoke` starts what it needs, walks the main path, stops everything it started — on a failure too — and exits non-zero when
+  the path does not work;
+- `smoke-ready` starts nothing: it exits non-zero with one line naming what this host lacks (a tool, a database). A `smoke`
+  that listens on a port checks here that it may: the port can be taken, or refused by a sandbox.
+- A database: what the project already has for its tests (an in-memory or file database, a local service, the one CI
+  provides). None → `smoke-ready` says so. Never add a service or a dependency for this.
+
+Run `make smoke` once after writing it (after the approval in Step 4). It fails, or the start command is a guess → leave the
+section commented out and say in the report what is missing. Never write a target that cannot run.
 
 Save as `Makefile` in the project root directory.
 
@@ -262,6 +277,7 @@ Nothing else is written under `.claude/` in LOCAL mode.
 ✅ ai/docs/patterns/logging-patterns.md (detected: nestjs-pino)
 ⬜ ai/docs/patterns/frontend-patterns.md (optional — no frontend detected)
 ✅ Makefile (Node.js, pnpm, Prisma)                     (LOCAL: not written)
+⬜ make smoke (offered: starts `node dist/server.js`, asks /health / not offered: {what is missing})
 ✅ git-guard — plugin hook active (project has ai/docs/)
 ✅ .claude/settings.json — Regent declared for the team (created / merged / already present)   (LOCAL: not written)
 ✅ .claude/settings.local.json — attribution (LOCAL only: written + excluded / declined → manual step shown)

@@ -64,6 +64,26 @@ check-quick:       ## Quick check (lint + types)
 	$(MAKE) lint
 	$(MAKE) type-check
 
+# === Smoke check (uncomment when the project has a UI, an HTTP endpoint or a CLI) ===
+# /regent:verify Stage 8 runs it: does the main path work in the running application?
+#   smoke-ready — starts nothing; fails with one line naming what this host lacks
+#   smoke       — starts the application, walks the main path, stops what it started (on a failure too)
+# SMOKE_START runs the server itself, not through npm/pnpm/yarn, so that its PID is the one to stop.
+# .PHONY: smoke smoke-ready
+# SMOKE_START ?= node dist/server.js
+# SMOKE_PORT  ?= 4173
+# SMOKE_URL   ?= http://localhost:$(SMOKE_PORT)/health
+# smoke-ready:       ## Check what the smoke check needs on this host
+# 	@command -v curl >/dev/null || { echo "curl is not installed"; exit 1; }
+# 	@node -e 'require("net").createServer().on("error", e => { console.log("port $(SMOKE_PORT): " + e.code); process.exit(1) }).listen($(SMOKE_PORT), function () { this.close() })'
+# smoke: smoke-ready ## Start the application, walk the main path, stop it
+# 	@log=$$(mktemp); PORT=$(SMOKE_PORT) $(SMOKE_START) > "$$log" 2>&1 & pid=$$!; \
+# 	trap 'kill $$pid 2>/dev/null; wait $$pid 2>/dev/null; rm -f "$$log"' EXIT; trap 'exit 1' INT TERM; \
+# 	i=0; until curl -fs -o /dev/null "$(SMOKE_URL)"; do \
+# 	  kill -0 $$pid 2>/dev/null || { echo "the application stopped:"; cat "$$log"; exit 1; }; \
+# 	  i=$$((i + 1)); [ $$i -lt 30 ] || { echo "no answer from $(SMOKE_URL):"; cat "$$log"; exit 1; }; sleep 1; \
+# 	done; echo "smoke: $(SMOKE_URL) answers"
+
 # === Build ===
 .PHONY: build dev
 

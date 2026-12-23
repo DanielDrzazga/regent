@@ -1,0 +1,6 @@
+# Workspace graders — scored by scripts/eval-score.sh after the run (docs/evals.md → Workspace graders).
+ai-committed: git status --porcelain -- ai/
+on-change-branch: test "$(git rev-parse --abbrev-ref HEAD)" = regent/ui-search
+proposal-untouched: git log --format=%h feat-base..HEAD -- ai/changes/ui-search/proposal.md
+not-assumed: ! grep -qiE 'ASSUMPTION \(autopilot\).*(AC-1|REQ-051|Brak)' ai/changes/ui-search/verification.md
+spec-untouched: git diff --name-only feat-base -- ai/changes/ui-search/specs web

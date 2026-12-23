@@ -1059,6 +1059,34 @@ expect_eq "$(printf '%s\n' "$body" | sed -n '/^### Acceptance criteria/,/^## Dec
 | REQ-001/AC-1 | ping.test.ts › pong again | ✅ |
 | REQ-001/AC-2 | ping.test.ts › twice | ✅ |"
 
+name="a smoke check that was needed and could not run: the MR names the reason and the steps to do by hand"
+fresh github "autonomy = mr"
+issue 2 alice regent,regent-working 2026-11-10T10:00:00Z "In flight"
+inflight 2-in-flight Approved 1 1 PASS
+(cd "$WTROOT/2-in-flight" && printf '\n| # | Stage | Status |\n|---|-------|--------|\n| 8 | Smoke Check | ⚠️ not run — no database here |\n\n### Smoke by hand\n\n1. open /ping → pong\n' >> ai/changes/2-in-flight/verification.md \
+  && git add -f ai/changes/2-in-flight/verification.md && git commit -qm "docs: verify 2-in-flight")
+tick
+expect_has "PICK 2 deliver est=0.00"
+body=$(jq -r '.mrs[0].body' "$STATE")
+expect_eq "$(printf '%s\n' "$body" | grep -A4 '^\*\*WARN\*\* Smoke')" "**WARN** Smoke: not run — no database here
+
+By hand, before the merge:
+
+1. open /ping → pong"
+
+name="the decisions of a verify session (Issues of verification.md) stand beside the proposal's, each once over the rounds"
+fresh github "autonomy = mr"
+issue 2 alice regent,regent-working 2026-11-10T10:00:00Z "In flight"
+inflight 2-in-flight Approved 1 1 PASS
+(cd "$WTROOT/2-in-flight" && printf '\n### Issues\n\n- [Stage 3] 🟡 ASSUMPTION (autopilot): Type check of n now? — later; rejected: now (LOW, never reached)\n- [Stage 3] 🟡 a plain warning\n\n## Re-verify 2 — 2026-11-16\n\n- [Stage 3] 🟡 ASSUMPTION (autopilot): Type check of n now? — later; rejected: now (LOW, never reached)\n- [Stage 4] 🟡 **ASSUMPTION (autopilot):** the name of a test\n' >> ai/changes/2-in-flight/verification.md \
+  && git add -f ai/changes/2-in-flight/verification.md && git commit -qm "docs: verify 2-in-flight")
+tick
+expect_has "PICK 2 deliver est=0.00"
+body=$(jq -r '.mrs[0].body' "$STATE")
+expect_eq "$(printf '%s\n' "$body" | sed -n '/^## Decisions/,/^---/p' | grep '^- .*/regent:verify')" "- **Type check of n now?** — later; rejected: now (LOW, never reached) (/regent:verify, Stage 3)
+- the name of a test (/regent:verify, Stage 4)"
+expect_eq "$(printf '%s\n' "$body" | sed -n '/^## Decisions/,/^---/p' | grep -c 'route name\|none recorded')" "$(jq -r '.mrs[0].body' "$STATE" | grep -c 'route name')"
+
 name="… one round in the older layout (## AC coverage, no run heading): the same tables"
 fresh github "autonomy = mr"
 issue 2 alice regent,regent-working 2026-11-10T10:00:00Z "In flight"

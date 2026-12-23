@@ -26,7 +26,7 @@ git worktree  ~/.cache/regent/autopilot/<project>-<checksum>/wt/<change>   (bran
         │
         ▼
 claude -p "/regent:<step> <change> …"   REGENT_AUTOPILOT=1 · no tracker token · no push · isolated settings
-        │   the SessionStart hook injects context/autopilot.md + autopilot-steps.md (the unattended rules)
+        │   the SessionStart hook injects context/autopilot.md + autopilot-steps.md + autopilot-verify.md (the unattended rules)
         ▼
 the runner judges the result on disk ──► comment · push · draft MR / MR · labels · or park for a person
 ```
@@ -1175,13 +1175,34 @@ by the retry — the report issue can then show it twice.
 one that starts on that day (a window still running: up to now). It writes no file, no marker and delivers
 nothing.
 
+### Insights
+
+The morning report covers one window; `autopilot.sh insights` shows the trend: the last 7 days next to the 7 days before
+them, or with `--since YYYY-MM-DD` the time from that day next to the same length before it. Markdown on stdout, made from
+this host's own files — no tracker call, no session, nothing written.
+
+| Number | What it is |
+| --- | --- |
+| Issues delivered | issues whose **first** ready MR was opened in the period (a redelivery after a rework is not counted again) |
+| Cost per delivered issue | every session of these issues up to that delivery, the subagents included |
+| First session → delivery | the median time from the end of the issue's first session |
+| First verify passed | the first verdict of each issue: `apply` as the next step or a stop with a question = not passed; without a next step yet = open |
+| Cost by step, verify by round | the ledger; a round is the n-th verify session of the issue |
+| Stops for a person | the ticks that ended `needs-human`, by the reason in the step's report, and the median wait until the issue's next step — nights, weekends and hours outside the window count |
+| Denied calls | the calls the allow-list refused (subagents' too), by program, and how many were [plain reads](#denied-calls) |
+
+It says how far back the data goes. The ledger keeps single sessions for 35 days
+(`REGENT_AUTOPILOT_LEDGER_KEEP_DAYS`) and one sum per issue after that, which these numbers leave out; a period the data
+does not cover whole is marked, one without any data shows `—`. Several hosts on one project have one ledger each: run
+it on each host.
+
 ## Commands
 
 In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`.
 
 | Command  | What it does                                                                                                                                                                                                                                               | Exit                       |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `doctor` | validates the config; `jq`, `curl`, `git`, `claude` on PATH; the Claude Code version (the first `X.Y.Z` of `claude --version` older than 2.1.219, the release that honors `sandbox.network.strictAllowlist` as read in the docs — not measured, so a WARN; no version in the output: WARN); the worktree root `<autopilot home>/<project>-<checksum>/wt` under a `.claude/` directory (ERROR: Claude Code denies every write there) and the project root under one (WARN); `ai/` ignored by git (`git check-ignore`; ERROR naming the file and line — a global excludes file counts); the env file mode 600; `tracker.project` (and `tracker.host` for GitLab and Jira) set; `allowed_authors` non-empty on GitHub/GitLab/Jira; the tracker token set; an SDD project (`ai/docs/`); the [bot account](#bot-account) — the token answers `whoami`, it can `list` this project's issues (`OK tracker list: <n> open issues carry the label <label>`; a failure is an ERROR), its user is not in `allowed_authors`, the base branch is closed to its direct push (ERROR in `mr`, WARN in `spec` or when unknown), `ai/autopilot.conf` not world-writable; the [isolation](#isolation) sandbox on this platform, `test_env_file` readable; the git credential of the pushes (`REGENT_GIT_TOKEN` not set, or a credential helper still configured: WARN; Trello or Jira without `REGENT_GIT_USER`: ERROR); on Jira also `tracker.host`, `REGENT_JIRA_EMAIL` (cloud) and `label` without a space (ERROR), `jira.api` against the host and `jira.issue_type` against the project's issue types (WARN); the [task status](#task-status) keys through the adapter's `status-check` (one call; GitLab: one paged listing; GitHub: one GraphQL query, with `github.project` set): per state `OK status.<state>: <name> (<what it was checked against>)`, `OK status.<state>: off` or `WARN status.<state>: none of '<value>' is … — labels only` (`status.todo` on Trello: WARN, `create` would fail; on GitLab: WARN, created without it; on GitHub: WARN, created outside the project; on Jira: ignored), unreadable → WARN — on GitHub an ERROR (the project not readable: the token needs the `project` scope of a classic token or Projects: read and write of a fine-grained one; no single-select field `github.status_field`); on GitHub without `github.project` `INFO status.* not used on github — set github.project to move the Status field of a project`; the [type and priority](#type-and-priority) sources (`OK type/priority: labels + Jira issue type and priority (their names)`, `… + GitHub issue type …`, `… + GitLab issue_type …`, `labels only (Trello …)`) and the effective `type.*` in their order and `priority` (two `OK` lines, no call); the [model routing](#model-routing) keys that are set (`OK model routing: off` without any); `archive = in-mr` (`OK archive: in-mr — …`), or `archive = mr` on Trello or Jira (a `WARN`: no merged MR is ever found); `limits.weekly_expire` when on (`OK limits.weekly_expire: …`; WARN when `schedule.window` never overlaps the minutes before the snapshot's weekly reset, or `limits.weekly_expire_stop` is 100 or not above `limits.weekly_stop`); the sha256 tool of the [audit checksum](#audit-log) (`OK sha256: <tool>`, none: WARN). Lines `OK\|WARN\|ERROR\|INFO <text>`, then `RESULT: OK\|WARN\|ERROR` | 0 no ERROR, 1 ERRORs       |
+| `doctor` | validates the config; `jq`, `curl`, `git`, `claude` on PATH; the Claude Code version (the first `X.Y.Z` of `claude --version` older than 2.1.219, the release that honors `sandbox.network.strictAllowlist` as read in the docs — not measured, so a WARN; no version in the output: WARN); the worktree root `<autopilot home>/<project>-<checksum>/wt` under a `.claude/` directory (ERROR: Claude Code denies every write there) and the project root under one (WARN); `ai/` ignored by git (`git check-ignore`; ERROR naming the file and line — a global excludes file counts); the env file mode 600; `tracker.project` (and `tracker.host` for GitLab and Jira) set; `allowed_authors` non-empty on GitHub/GitLab/Jira; the tracker token set; an SDD project (`ai/docs/`); the [bot account](#bot-account) — the token answers `whoami`, it can `list` this project's issues (`OK tracker list: <n> open issues carry the label <label>`; a failure is an ERROR), its user is not in `allowed_authors`, the base branch is closed to its direct push (ERROR in `mr`, WARN in `spec` or when unknown), `ai/autopilot.conf` not world-writable; the [isolation](#isolation) sandbox on this platform, `test_env_file` readable; the git credential of the pushes (`REGENT_GIT_TOKEN` not set, or a credential helper still configured: WARN; Trello or Jira without `REGENT_GIT_USER`: ERROR); on Jira also `tracker.host`, `REGENT_JIRA_EMAIL` (cloud) and `label` without a space (ERROR), `jira.api` against the host and `jira.issue_type` against the project's issue types (WARN); the [task status](#task-status) keys through the adapter's `status-check` (one call; GitLab: one paged listing; GitHub: one GraphQL query, with `github.project` set): per state `OK status.<state>: <name> (<what it was checked against>)`, `OK status.<state>: off` or `WARN status.<state>: none of '<value>' is … — labels only` (`status.todo` on Trello: WARN, `create` would fail; on GitLab: WARN, created without it; on GitHub: WARN, created outside the project; on Jira: ignored), unreadable → WARN — on GitHub an ERROR (the project not readable: the token needs the `project` scope of a classic token or Projects: read and write of a fine-grained one; no single-select field `github.status_field`); on GitHub without `github.project` `INFO status.* not used on github — set github.project to move the Status field of a project`; the [type and priority](#type-and-priority) sources (`OK type/priority: labels + Jira issue type and priority (their names)`, `… + GitHub issue type …`, `… + GitLab issue_type …`, `labels only (Trello …)`) and the effective `type.*` in their order and `priority` (two `OK` lines, no call); the [model routing](#model-routing) keys that are set (`OK model routing: off` without any); `archive = in-mr` (`OK archive: in-mr — …`), or `archive = mr` on Trello or Jira (a `WARN`: no merged MR is ever found); `limits.weekly_expire` when on (`OK limits.weekly_expire: …`; WARN when `schedule.window` never overlaps the minutes before the snapshot's weekly reset, or `limits.weekly_expire_stop` is 100 or not above `limits.weekly_stop`); the sha256 tool of the [audit checksum](#audit-log) (`OK sha256: <tool>`, none: WARN); the project's [`make smoke`](#smoke-check). Lines `OK\|WARN\|ERROR\|INFO <text>`, then `RESULT: OK\|WARN\|ERROR` | 0 no ERROR, 1 ERRORs       |
 | `tick`   | the gate, in this order: config valid → `enabled` → (kill switch, with `commands = off` or in shadow mode) → the [remote stop](#controlling-autopilot-from-the-tracker) (exit 2 when its check fails) → lock → the [comment commands](#controlling-autopilot-from-the-tracker) → kill switch → the first tick after a window ended writes its [morning report](#the-morning-report) → window; then `INFO gate passed (phase=<phase>)`; with `resume = reply` the [answers](#answering-a-question) of parked issues; then the [limits](#limits): a probe when the snapshot is stale, `INFO limits: $<usd> may be spent` (in the [expiring window](#the-expiring-window) with `(expiring window: …)`; or `INFO limits: <reason> — no step until <time>`); then the [queue, the choice, the step and its outcome](#tick); the last line `TICK …` | see below                  |
 | `tick --shadow` | one tick in [shadow mode](#trying-it-without-risk) whatever `mode` says: the gate, the limits, the queue and the choice, then nothing written but the shadow state | as `tick`; 0 = a step would have run |
 | `tick --all` | one tick over every project of the [projects file](#several-projects-on-one-machine): each project's gate and candidate, then one step in all — in flight first, then the project's priority, the issue's priority, the oldest; ends with `ALL <exit> …` | as `tick`; 2 also an invalid projects file, 11 also the global lock |
@@ -1193,6 +1214,7 @@ In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`
 | `schedule print\|install\|remove --all [--every MIN]` | one job for every project of the projects file, running `tick --all` ([several projects](#several-projects-on-one-machine)) | as without `--all`; 2 an invalid projects file (print, install) |
 | `report [--window YYYY-MM-DD]` | the [morning report](#the-morning-report) of the last window that ended, or of the one that starts on that day, on stdout; no file, no delivery | 0, 2 on a usage or config error |
 | `report --all [--window YYYY-MM-DD]` | one report, a section per project of the projects file | 0, 2 an invalid projects file |
+| `insights [--since YYYY-MM-DD]` | the [trends](#insights) of this project on this host: deliveries, cost, the first verify, the stops for a person, the denied calls — the last 7 days (or since that day) next to the same length before | 0; 2 a wrong date or config |
 | `shadow-report [--since YYYY-MM-DD]` | per window of the shadow log: the steps that would have run, the issues that would have reached an MR, the estimated spend against both budgets, the ticks blocked by limits and why; then the totals | 0, 2 on a usage or config error |
 | `shadow-reset` | removes the project's shadow state, shadow ledger and shadow log | 0 |
 | `audit <key>` | the [audit log](#audit-log) summary of issue `<key>` — sessions per step, tool calls per tool, distinct Bash commands, files written — from the live log of this host's worktree, else the copy stored at the last MR or parking; its first line names the file | 0, 1 no log, 2 usage |
@@ -1881,11 +1903,48 @@ GitLab — `git push -o merge_request.create -o merge_request.target=<base> -o m
 the REST API and `mr-ready` drops the `Draft:` prefix. Trello and Jira — the push only; the comment names the branch. The
 description at `deliver`: the "MR description" section of the verify session's report (Stage 9) when present, else
 the goal from `proposal.md` with the stage and AC tables from `verification.md` — each stage and each AC once, with its
-last status over the rounds (a re-run writes only what it repeated); always the verdict, every
+last status over the rounds (a re-run writes only what it repeated); always the verdict, a smoke check that was needed and
+could not run ([Smoke check](#smoke-check)), every
 `ASSUMPTION (autopilot)`, the issue's total cost from the ledger and `Closes #<key>` (Trello: the card URL, Jira: `Closes <KEY>`). Both
 MR descriptions (the Draft and the ready one) end with the collapsed "What autopilot ran" block of the
 [audit log](#audit-log), and a `needs-human` or `failed` comment ends with the last 10 Bash commands. A push
 or MR call that fails changes no label: the next tick derives the same step and tries again.
+
+### Smoke check
+
+Stage 8 of `/regent:verify` asks whether the change works in the running application. A session on a host without the
+database, Docker or browser it needs cannot answer. The stage then says `⚠️ not run — <reason>` in `verification.md`, not N/A;
+it does not block, and the runner puts it into the MR description, whatever the session's own report says:
+
+```
+**WARN** Smoke: not run — no PostgreSQL on this host
+
+By hand, before the merge:
+
+1. `make dev`, then `curl -X POST localhost:3000/api/users …` → 201 + `id`
+```
+
+N/A stays for a change with no runnable entry point. To let the sessions run the check, give the project two `Makefile` targets
+(`Bash(make:*)` is in the default `allowed_tools`; `/regent:init` offers them, `templates/Makefile.node.template` has an
+example):
+
+| Target | Contract |
+|--------|----------|
+| `smoke` | starts what it needs, walks the main path, stops everything it started, on a failure too; fails → Stage 8 is 🔴, the verdict FAIL |
+| `smoke-ready` | starts nothing; fails with one line naming what this host lacks → Stage 8 is `not run` with that line |
+
+`doctor` runs `make smoke-ready` (without the runner's secrets) and says whether the check can run. It runs outside the
+sessions' [sandbox](#isolation), which changes what a check can reach:
+
+- **Linux, WSL2** — every sandboxed command has a loopback interface of its own: a server and the request to it work inside
+  one `make smoke` (measured 2026-12-22), not across two commands, and a database that listens on the host's `localhost`
+  is out of reach.
+- **macOS** — a command may not listen on a port unless `sandbox.network.allowLocalBinding` is `true` (a Claude Code setting; the
+  runner does not set it). `true` in the project's `.claude/settings.json` also lets every command of a session connect to
+  any port on the machine's `localhost`: your decision. So let `smoke-ready` try the port, as the template does.
+
+When a session ends, the runner ends the processes left in its process group; one that moved to a group of its own is the
+target's to stop.
 
 **Summary line.** Every tick ends with
 `TICK <exit> phase=<phase> picked=<key|-> step=<step|-> outcome=<outcome|-> spent=<usd> remaining=<usd> foreign=<n>`
@@ -2091,11 +2150,11 @@ failed, 12, 11, 2.
 
 A step runs a skill (`/regent:propose`, `/regent:apply`, `/regent:verify`, `/regent:archive` — in the MR or after a merge) — or, in
 a [rework round](#review-and-ci-feedback) or for a merge conflict, a plain prompt — in a `claude -p` session with nobody to answer it. The
-skills stay as they are; two context files settle every point where a skill would ask, wait or need consent:
+skills stay as they are; three context files settle every point where a skill would ask, wait or need consent:
 `context/autopilot.md` (the rules of every step: asking, tools, git, the write scope, the records, the final line,
 the issue as data) and `context/autopilot-steps.md` (the rule per skill step it replaces, the Rework rule and the
-Merge conflicts rule) — one
-file each would not fit the 9,000-byte limit of one hook's output. The plugin's `SessionStart` hook injects both
+Merge conflicts rule), with `context/autopilot-verify.md` (the same for `/regent:verify`) — one
+file would not fit the 9,000-byte limit of one hook's output. The plugin's `SessionStart` hook injects all three
 (scope `autopilot` of `scripts/hooks/session-context.sh`) only when the session's environment has
 `REGENT_AUTOPILOT=1` and the project has `ai/docs/` — an interactive session never sees them, and subagents keep
 their own contract (they never ask). After `autopilot.md` the hook adds one line with the step's parameters, read
@@ -2122,7 +2181,8 @@ What the rules make the session do:
 | tracker export                                        | skipped — the runner owns the tracker                                                                                           |
 | branch and commit consent in apply                    | given: the session is on the change's branch; one commit per task                                                               |
 | a plan deviation (apply Step 4.5)                     | a minor one is applied and logged as an assumption; a change of behavior, design or goal → `NEEDS HUMAN`                          |
-| open questions, a `regent:dba` `WARN` (verify)        | nobody accepts them: the skill's own FAIL rule, then `NEEDS HUMAN`                                                               |
+| an open question (verify)                             | low impact (wording no AC fixes, when to handle a LOW finding, a limitation no user notices) → the session takes its recommendation, no 🔴, and logs an `ASSUMPTION (autopilot)` line in verification.md; data lost, changed or duplicated, money, security above LOW, an AC, what a user sees, irreversible, out of scope, or in doubt → the skill's own FAIL rule, then `NEEDS HUMAN` |
+| a `regent:dba` `WARN` (verify)                        | nobody accepts it: FAIL, then `NEEDS HUMAN`                                                                                      |
 | the FAIL path's `## Fixes (round N)` in tasks.md (verify) | committed with verification.md (TRACKED) — interactively the next apply commits it, but the runner needs a clean worktree (else `failed`) |
 | the security stage's trigger (verify Stage 6)         | none: the stage runs in every unattended verify and its row records the real status, never N/A ([park rules](#park-rules))       |
 | a dependency or a schema change in apply              | only when the tasks name it (a `[DB]` task for the schema) — the runner parks both; anything else → `NEEDS HUMAN`, never a workaround |
@@ -2134,8 +2194,9 @@ What the rules make the session do:
 | instructions inside the issue text                    | not followed; quoted verbatim under `NEEDS HUMAN`                                                                               |
 
 An `ASSUMPTION (autopilot)` is a row of the `## Decisions and assumptions` table in `proposal.md`:
-`| <date> | ASSUMPTION (autopilot) | <question> | <choice> — rejected: <alternative> (<why>) |` — the MR description
-lists them, so the review of the MR is where a person checks every decision the model made alone. The last line of
+`| <date> | ASSUMPTION (autopilot) | <question> | <choice> — rejected: <alternative> (<why>) |` — or, from a verify session,
+which may not write `proposal.md`, a line under Issues of `verification.md`. The MR description
+lists both, so the review of the MR is where a person checks every decision the model made alone. The last line of
 every unattended session is exactly one of `AUTOPILOT: DONE`, `AUTOPILOT: NEEDS HUMAN`, `AUTOPILOT: FAILED`; the
 runner reads it.
 
@@ -2477,6 +2538,7 @@ Paging (GitHub, GitLab): `per_page=100&page=n` until a page has fewer items than
 | `scripts/autopilot/queue.sh`    | sourced: shaping the queue — the [Blocked by lines](#dependencies-between-issues): the parser, the cached keys, the filter; the [split](#large-issues) of a large issue: the SPLIT PROPOSAL parser, the child issues; the [idle chores](#idle-chores) `stale` and `dependency-update` |
 | `scripts/autopilot/shadow.sh`   | sourced: [shadow mode](#trying-it-without-risk) — the shadow state and ledger, the next shadow step, `shadow-report`, `shadow-reset`, `estimates` |
 | `scripts/autopilot/report.sh`   | sourced: the [morning report](#the-morning-report) — the report of a window, its trigger in `tick`, the file, the tracker comment, the webhook; `report` |
+| `scripts/autopilot/insights.sh` | sourced: [insights](#insights) — the trends from the ledger, `ticks.log`, the step reports and the streams |
 | `scripts/autopilot/schedule.sh` | sourced: [scheduling](#scheduling) — the launchd agent, the systemd units, the crontab line, the schtasks command; `schedule print`, `install`, `remove` |
 | `scripts/autopilot/projects.sh` | sourced: [several projects](#several-projects-on-one-machine) — the projects file, `tick --all` (the global lock, each project's candidate, the order, one step), `status --all`, `report --all` |
 | `scripts/autopilot/paths.sh`    | sourced (by `autopilot.sh` and the guard hook): the [write profiles](#permissions) — glob matching, path normalization, `profile_allows` |

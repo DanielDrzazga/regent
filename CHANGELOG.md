@@ -5,6 +5,66 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.9.0] - 2026-12-23
+
+### Changed
+
+- An unattended `/regent:verify` settles a low-impact open question itself (wording no AC fixes, when to handle a LOW
+  finding, a limitation no user notices): it takes the recommendation, logs an `ASSUMPTION (autopilot)` in
+  `verification.md` and the MR description shows it. Lost or duplicated data, money, security above LOW, an AC, what a user
+  sees, anything irreversible or out of scope, and any doubt still stop for a person. Interactive verify is unchanged. The
+  rules of `/regent:verify` moved to `context/autopilot-verify.md`
+  ([#15](https://github.com/DanielDrzazga/regent/issues/15)).
+
+## [2.8.0] - 2026-12-23
+
+### Added
+
+- **`make smoke`** — an optional `Makefile` target for Stage 8 of `/regent:verify`: it starts what it needs, walks the main path
+  and stops what it started; it fails → 🔴. `make smoke-ready` says whether it can run on this host. `/regent:init` offers both
+  when the repo shows how to start the application, the Node template has an example, `autopilot.sh doctor` checks them
+  ([#19](https://github.com/DanielDrzazga/regent/issues/19), [Smoke check](docs/autopilot.md#smoke-check)).
+
+### Changed
+
+- A smoke check that is needed but cannot run is no longer N/A: Stage 8 says `⚠️ not run — <reason>` with the steps to do by
+  hand (`### Smoke by hand`), and an autopilot MR shows both. It does not block.
+- The runner ends the processes a session left running in its process group.
+
+## [2.7.1] - 2026-12-23
+
+### Removed
+
+- `scripts/sdd-check.sh` no longer reads the Polish markers of artifacts from before 1.0.0: the twins of `(unchanged)`,
+  `**Removed AC:**`, `**Reason:**`, `**Was:**`, `verification:`, `tests:` and `no REQ`, the `Typ` field and the Polish
+  placeholders. It read them in active changes only; an unfinished change that old needs the English ones. The board still
+  shows archived changes of that age ([#22](https://github.com/DanielDrzazga/regent/issues/22)).
+
+## [2.7.0] - 2026-12-23
+
+### Added
+
+- **`autopilot.sh insights`** — the trends behind the morning report, the last 7 days next to the 7 before (or `--since` a
+  day): deliveries and their cost, the time to a delivery, how often the first `/regent:verify` passed, the cost by step
+  and by verify round, the stops for a person with their reason and wait, the denied calls. Read-only: no tracker call,
+  no session ([#18](https://github.com/DanielDrzazga/regent/issues/18)).
+
+## [2.6.2] - 2026-12-23
+
+### Fixed
+
+- The documents describe the released state: the roadmap (the release branch `main`, autopilot since 2.0.0, the archive
+  step built, the branches that are gone), the commands in `docs/evals.md`, the status of the two autopilot plans, and
+  the missing `v2.3.1` tag ([#21](https://github.com/DanielDrzazga/regent/issues/21)).
+
+## [2.6.1] - 2026-12-23
+
+### Fixed
+
+- The release check of `scripts/framework-lint.sh` compared the branch with `master`; the release branch is `main`. A
+  local run on `main` with a released version and unreleased entries is an ERROR again
+  ([#20](https://github.com/DanielDrzazga/regent/issues/20)).
+
 ## [2.6.0] - 2026-12-23
 
 ### Changed
@@ -94,6 +154,8 @@ Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
   changes of other worktrees.
 
 ## [2.3.1] - 2026-12-20
+
+Merged on its own, not tagged: `v2.3.2` is the first tag that holds it.
 
 ### Fixed
 
