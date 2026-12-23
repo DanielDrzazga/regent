@@ -735,13 +735,15 @@ session_prompt() {
       PROMPT="$PROMPT — unattended; the request is in .autopilot/issue.md"
       [ -f "$WT/.autopilot/answers.md" ] && PROMPT="$PROMPT and the answers in .autopilot/answers.md"
       ;;
-    apply) PROMPT="/regent:apply $c"; [ -n "$STEP_TASKS" ] && PROMPT="$PROMPT --tasks $STEP_TASKS" ;;
+    apply) PROMPT="/regent:apply $c"; [ -n "$STEP_TASKS" ] && PROMPT="$PROMPT --tasks $STEP_TASKS"
+      [ -f "$WT/.autopilot/answers.md" ] && PROMPT="$PROMPT — unattended; answers to the last NEEDS HUMAN: .autopilot/answers.md" ;;
     verify)
       PROMPT="/regent:verify $c"
       # a PASS without the security stage did not count (rules.sh): the re-run is told why
       if rule_active security && _status "$c" && [ "$VERDICT" = PASS ] && ! rule_security "$c" >/dev/null; then
         PROMPT="$PROMPT — unattended: the security stage is required"
-      fi ;;
+      fi
+      [ -f "$WT/.autopilot/answers.md" ] && PROMPT="$PROMPT — unattended; answers to the last NEEDS HUMAN: .autopilot/answers.md" ;;
     rework)
       # a plain prompt, no skill: the Rework rule of context/autopilot-steps.md does the planning
       PROMPT="Unattended rework of $c, round $(_rw_get round): follow the Rework rule. Review remarks: .autopilot/review.md. CI: .autopilot/ci.md."
@@ -1115,10 +1117,10 @@ $(printf '%s\n' "$text" | sed '/^[*`_ ]*AUTOPILOT:/d')"
     [ -n "$denied" ] || [ "$asked" = 0 ] || denied=$denials
     [ -z "$denied" ] || printf '\nDenied tool calls in this session (allowed_tools, permission_mode):\n%s\n' "$denied" >> "$REPORT"
   fi
-  # answers that reached a propose or rework session that ended are used up
-  if { [ "$JSTEP" = propose ] || [ "$JSTEP" = rework ]; } && [ -f "$WT/.autopilot/answers.md" ]; then
-    case "$OUTCOME" in advanced|needs-human) mv "$WT/.autopilot/answers.md" "$WT/.autopilot/answers-$(ap_now).used.md" ;; esac
-  fi
+  # answers that reached a session that ended are used up (session_prompt names them for these steps)
+  case "$JSTEP:$OUTCOME" in propose:advanced|propose:needs-human|apply:advanced|apply:needs-human|verify:advanced|verify:needs-human|rework:advanced|rework:needs-human)
+    [ ! -f "$WT/.autopilot/answers.md" ] || mv "$WT/.autopilot/answers.md" "$WT/.autopilot/answers-$(ap_now).used.md" ;;
+  esac
   spent=$(_task_spent "$key")
   if _ge "$spent" "$CFG_BUDGET_PER_TASK_USD"; then
     OUTCOME=failed

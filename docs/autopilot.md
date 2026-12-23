@@ -159,7 +159,7 @@ renames only the opt-in.
 | -------------------- | ------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `regent`             | opted in, in the queue                                 | person | sets it on an issue written by an allowed author; it stays as the opt-in marker                                                     |
 | `regent-working`     | claimed; a comment names the host and the branch       | runner | nothing — the runner removes it                                                                                                      |
-| `regent-needs-human` | parked; the comment holds the questions or the error   | runner | answers in a comment (or fixes the branch), then **removes the label** → back to the queue; comments after the question go to the next step as answers; uncommitted files the session left are set aside on the host first ([steps](#steps)) |
+| `regent-needs-human` | parked; the comment holds the questions or the error   | runner | answers in a comment (or fixes the branch), then **removes the label** → back to the queue (one comment does both: [`/regent accept`, or any answer with `resume = reply`](#answering-a-question)); comments after the question go to the next step as answers; uncommitted files the session left are set aside on the host first ([steps](#steps)) |
 | `regent-why:<category>` | why the issue carries `regent-needs-human`: `question` (an answer is needed), `tools` (denied tools: widen `allowed_tools`), `rule` (a [park rule](#park-rules): scope or dependencies), `rework` (`rework.max_rounds` reached), `split` (a [split proposal](#large-issues) waits) | runner | reads it in the issue list — the list shows labels, not comments — and opens the issue for the to-do; it is removed with `regent-needs-human` (by the runner, or at the next tick when a person removed that one) |
 | `regent-spec-review` | `autonomy = spec`: the Draft proposal is in a draft MR | runner | reviews `ai/changes/<change>/` in the draft MR and adds `regent-approved` to accept it; to reject it, removes the opt-in label and closes the draft MR (there is no revise round yet) |
 | `regent-approved`    | the person accepted the proposal (or a `[DB]` task)    | person | sets it to accept; the runner removes it at the `approve` step                                                                      |
@@ -206,7 +206,7 @@ did not know (parked on another host, or by a person) takes its reason from the 
 
 `regent-why:<category>` follows the park: a second park in another category replaces the label (one call); when a
 person removes `regent-needs-human`, the next tick removes the stale category label (one call, only then); `/regent
-retry`, `/regent abandon` and a split remove it with the other labels.
+accept`, `/regent retry`, `/regent abandon`, an answer with `resume = reply` and a split remove it with the other labels.
 
 More about the rows:
 
@@ -421,6 +421,7 @@ in `allowed_authors`, whose **whole first line** — trimmed — is one of:
 | Command | Effect |
 | ------- | ------ |
 | `/regent status` | a reply: the next step and why, the attempts of that step, the issue's spend, the branch, what the issue waits for (and whether the kill switch is set) |
+| `/regent accept` | on an issue parked with a question: takes every recommendation, removes `regent-needs-human` and `regent-why:*` — back to the queue ([answering a question](#answering-a-question)); otherwise a reply with the reason |
 | `/regent retry` | removes `regent-failed` and `regent-needs-human`, resets the attempts in the worktree — back to the queue |
 | `/regent approve` | adds `regent-approved` (as a person setting the label) |
 | `/regent spec` / `/regent auto` | adds `regent-spec` / `regent-auto` and removes the other — the issue's [autonomy](#per-issue): `regent-spec` lowers it to `spec`, `regent-auto` gives `mr` only when `autonomy = mr`; the next tick picks it up |
@@ -431,12 +432,12 @@ in `allowed_authors`, whose **whole first line** — trimmed — is one of:
 The runner answers every command with a comment starting ``Regent autopilot: `/regent <command>` (<author>) —``.
 A comment by a foreign author, an unknown `/regent …` line, a command inside a longer first line (`/regent retry
 please`) and autopilot's own comments are ignored without a reply; lines below the first one are free text. A
-command comment is never taken as an answer to a `NEEDS HUMAN` question.
+command comment is never taken as an answer to a `NEEDS HUMAN` question, except a valid `/regent accept`.
 
 **Several hosts on one tracker** reply once per command. A **host-local** command acts and replies on every host
 that reads it: `/regent stop` and `/regent resume` (each host's own kill switch), and `/regent retry`, `abandon`,
 `approve-split` and `status` on the host that has the issue's worktree (the reply names the host). Every other
-command — `approve`, `spec`, `auto`, and `retry`, `abandon`, `approve-split`, `status` on a host without the worktree —
+command — `accept`, `approve`, `spec`, `auto`, and `retry`, `abandon`, `approve-split`, `status` on a host without the worktree —
 is **issue-level**: the host first reads the issue's comments since the command again, and when a reply starting
 ``Regent autopilot: `/regent <command>` `` already exists it skips the command — no label call, no reply, the cursor
 moves, `INFO command /regent <command> on <key>: answered by another host`. So `/regent approve` gets one label call
@@ -457,6 +458,30 @@ command (below) costs one more `comments` call. With
 `commands = off` nothing is read and the kill switch stops a tick before any tracker call; shadow mode reads no
 commands (they write). A tracker error while reading them ends the tick with exit 2 — after the
 [morning report](#the-morning-report), when one is due, so the report still comes (with its note on the failed list).
+
+### Answering a question
+
+A parked issue goes back to the queue when `regent-needs-human` is removed. For a **question**
+(`regent-why:question`) one comment can do it:
+
+- **`/regent accept`** (`commands = on`) takes every recommendation. The next session gets the questions with their
+  `recommended:` parts in `.autopilot/answers.md`, marked as accepted. Refused with a reply, and no label changes,
+  when the issue is not parked, is parked for another reason (`tools`, `rule`, `rework`, `split`), its comment asks no
+  numbered question, or a question has no `recommended:` (the reply names it).
+- **`resume = reply`** (default `label`): a comment by an author in `allowed_authors` after the question is the
+  answer; the next tick removes the labels, posts `Regent autopilot: answer of <author> read — …` and goes on. It works
+  with `commands = off` too. The first such comment counts, so put all answers in one. A `/regent` command is no
+  answer, and comments of other authors neither resume the issue nor reach `answers.md`. If you set
+  `regent-needs-human` again afterwards, the issue stays with you until a newer answer.
+
+Neither settles a stop that needs more than an answer: files written outside the profile, a [park rule](#park-rules),
+a [split proposal](#large-issues), denied tools or the end of the rework rounds — remove the label yourself after the
+fix. A question counts only when the runner's own account or an allowed author wrote it, so on a public tracker a
+stranger cannot put a text there for you to accept.
+
+Cost of `resume = reply`: a `comments` call for an issue parked with a question, only when its `updated` time changed
+(`<cursor directory>/<key>.resume`), and one `whoami` a day. It runs after the window check, so an answer given by
+day waits for the window; shadow mode does nothing.
 
 ## Autonomy levels
 
@@ -566,7 +591,7 @@ usage samples say otherwise.
 Autopilot **never resolves a review thread** — the reviewer reads the reply and resolves it, or answers in it (in
 `auto` a new comment starts the next round; in `label` add `regent-rework` again). The round count lives in the
 delivery comments (a worktree does not survive the delivery). A `NEEDS HUMAN` of the planning session parks the
-issue as usual; answer in a comment, remove `regent-needs-human`, and the round is planned again with the answers.
+issue as usual; [answer it](#answering-a-question), and the round is planned again with the answers.
 After `rework.max_rounds` (default 3) the review goes on with a person — raise the key for more. The kill switch (or
 `regent-stop`) ends a rework session like any other (`stopped`, no attempt): the issue stays `regent-working` and the
 round is planned again after `resume`. `/regent abandon` also removes `regent-rework`; `/regent status` names a
@@ -1157,7 +1182,7 @@ In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`
 | Command  | What it does                                                                                                                                                                                                                                               | Exit                       |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | `doctor` | validates the config; `jq`, `curl`, `git`, `claude` on PATH; the Claude Code version (the first `X.Y.Z` of `claude --version` older than 2.1.219, the release that honors `sandbox.network.strictAllowlist` as read in the docs — not measured, so a WARN; no version in the output: WARN); the worktree root `<autopilot home>/<project>-<checksum>/wt` under a `.claude/` directory (ERROR: Claude Code denies every write there) and the project root under one (WARN); `ai/` ignored by git (`git check-ignore`; ERROR naming the file and line — a global excludes file counts); the env file mode 600; `tracker.project` (and `tracker.host` for GitLab and Jira) set; `allowed_authors` non-empty on GitHub/GitLab/Jira; the tracker token set; an SDD project (`ai/docs/`); the [bot account](#bot-account) — the token answers `whoami`, it can `list` this project's issues (`OK tracker list: <n> open issues carry the label <label>`; a failure is an ERROR), its user is not in `allowed_authors`, the base branch is closed to its direct push (ERROR in `mr`, WARN in `spec` or when unknown), `ai/autopilot.conf` not world-writable; the [isolation](#isolation) sandbox on this platform, `test_env_file` readable; the git credential of the pushes (`REGENT_GIT_TOKEN` not set, or a credential helper still configured: WARN; Trello or Jira without `REGENT_GIT_USER`: ERROR); on Jira also `tracker.host`, `REGENT_JIRA_EMAIL` (cloud) and `label` without a space (ERROR), `jira.api` against the host and `jira.issue_type` against the project's issue types (WARN); the [task status](#task-status) keys through the adapter's `status-check` (one call; GitLab: one paged listing; GitHub: one GraphQL query, with `github.project` set): per state `OK status.<state>: <name> (<what it was checked against>)`, `OK status.<state>: off` or `WARN status.<state>: none of '<value>' is … — labels only` (`status.todo` on Trello: WARN, `create` would fail; on GitLab: WARN, created without it; on GitHub: WARN, created outside the project; on Jira: ignored), unreadable → WARN — on GitHub an ERROR (the project not readable: the token needs the `project` scope of a classic token or Projects: read and write of a fine-grained one; no single-select field `github.status_field`); on GitHub without `github.project` `INFO status.* not used on github — set github.project to move the Status field of a project`; the [type and priority](#type-and-priority) sources (`OK type/priority: labels + Jira issue type and priority (their names)`, `… + GitHub issue type …`, `… + GitLab issue_type …`, `labels only (Trello …)`) and the effective `type.*` in their order and `priority` (two `OK` lines, no call); the [model routing](#model-routing) keys that are set (`OK model routing: off` without any); `archive = in-mr` (`OK archive: in-mr — …`), or `archive = mr` on Trello or Jira (a `WARN`: no merged MR is ever found); `limits.weekly_expire` when on (`OK limits.weekly_expire: …`; WARN when `schedule.window` never overlaps the minutes before the snapshot's weekly reset, or `limits.weekly_expire_stop` is 100 or not above `limits.weekly_stop`); the sha256 tool of the [audit checksum](#audit-log) (`OK sha256: <tool>`, none: WARN). Lines `OK\|WARN\|ERROR\|INFO <text>`, then `RESULT: OK\|WARN\|ERROR` | 0 no ERROR, 1 ERRORs       |
-| `tick`   | the gate, in this order: config valid → `enabled` → (kill switch, with `commands = off` or in shadow mode) → the [remote stop](#controlling-autopilot-from-the-tracker) (exit 2 when its check fails) → lock → the [comment commands](#controlling-autopilot-from-the-tracker) → kill switch → the first tick after a window ended writes its [morning report](#the-morning-report) → window; then `INFO gate passed (phase=<phase>)`; then the [limits](#limits): a probe when the snapshot is stale, `INFO limits: $<usd> may be spent` (in the [expiring window](#the-expiring-window) with `(expiring window: …)`; or `INFO limits: <reason> — no step until <time>`); then the [queue, the choice, the step and its outcome](#tick); the last line `TICK …` | see below                  |
+| `tick`   | the gate, in this order: config valid → `enabled` → (kill switch, with `commands = off` or in shadow mode) → the [remote stop](#controlling-autopilot-from-the-tracker) (exit 2 when its check fails) → lock → the [comment commands](#controlling-autopilot-from-the-tracker) → kill switch → the first tick after a window ended writes its [morning report](#the-morning-report) → window; then `INFO gate passed (phase=<phase>)`; with `resume = reply` the [answers](#answering-a-question) of parked issues; then the [limits](#limits): a probe when the snapshot is stale, `INFO limits: $<usd> may be spent` (in the [expiring window](#the-expiring-window) with `(expiring window: …)`; or `INFO limits: <reason> — no step until <time>`); then the [queue, the choice, the step and its outcome](#tick); the last line `TICK …` | see below                  |
 | `tick --shadow` | one tick in [shadow mode](#trying-it-without-risk) whatever `mode` says: the gate, the limits, the queue and the choice, then nothing written but the shadow state | as `tick`; 0 = a step would have run |
 | `tick --all` | one tick over every project of the [projects file](#several-projects-on-one-machine): each project's gate and candidate, then one step in all — in flight first, then the project's priority, the issue's priority, the oldest; ends with `ALL <exit> …` | as `tick`; 2 also an invalid projects file, 11 also the global lock |
 | `select --print` | the project's best candidate now as one TSV line (`class`, priority rank, created, key, step, estimate) — no gate, no side effect ([several projects](#several-projects-on-one-machine)) | 0 a line, 10 nothing runnable, 12 nothing fits the limits, 2 an error |
@@ -1825,7 +1850,8 @@ branch <branch>`; then the comments are read again and the earliest `started on`
 `released on` / `delivered on` of that host wins. A loser exits 10, changes no label and removes its new worktree.
 `show` goes to `.autopilot/issue.md`. An issue coming back (`regent-needs-human` removed, or `regent-approved`
 added) gets `+regent-working` again, and the comments after the last `Regent autopilot: needs a person` comment —
-other than the runner's own — go to `.autopilot/answers.md`, each answer once.
+other than the runner's own, and with `resume = reply` only those of allowed authors — go to `.autopilot/answers.md`,
+each answer once.
 
 **Outcome on the tracker.** Pushes go from the worktree to `git.push_url` (empty: `origin`) with the refspec
 `<branch>:<branch>` — never a force push, refused for a branch outside `branch_prefix` or for the base branch.
@@ -1875,7 +1901,7 @@ created after `git fetch origin` from an existing local branch, else the remote 
 `origin/<base_branch>` (empty: the remote HEAD). On creation `.autopilot/` goes into the repository's
 `info/exclude` (shared by all its worktrees) and `setup_cmd` runs in the worktree until it succeeds once (its
 output in `.autopilot/setup.log`; a failure → `needs-human`). `.autopilot/` holds `issue.md` (`--issue <file>`
-copies it there), `answers.md` (a person's answers — used up by the propose or rework session that reads them), each
+copies it there), `answers.md` (a person's answers — used up by the propose, apply, verify or rework session that reads them), each
 session's `<step>-<epoch>.jsonl` (stream-json) and `.log` (stderr), the `.report.md` files and `attempts`; during a
 [rework round](#review-and-ci-feedback) also `review.md`, `review.ids`, `ci.md`, `rework`, `replies.md` and `replied`
 (`--rework <round> --review <file> --ci <file>` writes the first four from the `mr-comments` lines and the `ci-log`
@@ -2196,7 +2222,7 @@ The template documents every key, and its values are the defaults: a key left ou
 `scripts/autopilot/config.sh` reads the file and rejects, with `ERROR ai/autopilot.conf:<line> <text>`:
 an unknown key, a line without `=`, a duplicate key, and a value outside its set — `enabled` (true, false),
 `autonomy` (spec, mr), `mode` (live, shadow — [shadow mode](#trying-it-without-risk)), `commands` (on, off —
-[comment commands](#controlling-autopilot-from-the-tracker)), `comments.retry` (every, first, off — the comment of a [retry](#tick)), `tracker` (github, gitlab, trello, jira), `schedule.outside` (off, reduced), `report` (file, tracker, webhook — [the morning report](#the-morning-report)), `max_size`
+[comment commands](#controlling-autopilot-from-the-tracker)), `resume` (label, reply — [answering a question](#answering-a-question)), `comments.retry` (every, first, off — the comment of a [retry](#tick)), `tracker` (github, gitlab, trello, jira), `schedule.outside` (off, reduced), `report` (file, tracker, webhook — [the morning report](#the-morning-report)), `max_size`
 (S, M, L), [per issue](#per-issue) `allowed_types` (a non-empty comma list of bugfix, feature, refactor),
 `max_size.<type>` (S, M, L or empty) and `type.<type>` — both only for those three types (`max_size.chore` is
 an error) — and `priority`: `type.<type>` and `priority` are candidates as `status.*` (empty, `off` — the same: none —

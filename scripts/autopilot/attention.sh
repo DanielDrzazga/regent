@@ -109,6 +109,8 @@ attn_todo() {
     needs-human:rework) printf 'raise rework.max_rounds in %s or finish the review yourself, then remove `%s`' "$CONFIG_FILE" "$L_NEEDS" ;;
     needs-human:split) printf 'comment `/regent approve-split` to open the child issues, or answer and remove `%s`' "$L_NEEDS" ;;
     needs-human:archive) printf 'archive it with `/regent:archive %s` on a branch from the base, or fix the cause and remove its line from archive.parked' "${3:-the change}" ;;
+    needs-human:question) if [ "${CFG_RESUME:-label}" = reply ]; then printf 'answer in a comment on the issue (a stop without a question: remove `%s`)' "$L_NEEDS"
+                          else printf 'answer in a comment on the issue, then remove `%s`' "$L_NEEDS"; fi ;;
     needs-human:*) printf 'answer in a comment on the issue, then remove `%s`' "$L_NEEDS" ;;
     failed:*) printf 'read the last comment and the report, then remove `%s` to try again' "$L_FAILED" ;;
     approve:*) printf 'review the Draft proposal and add `%s` to accept it' "$L_APPROVED" ;;

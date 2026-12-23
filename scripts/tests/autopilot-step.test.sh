@@ -273,6 +273,19 @@ expect_code 0; expect_has "OUTCOME advanced propose "
 expect_nofile "$WTROOT/t-3-nh/.autopilot/answers.md"
 ls "$WTROOT/t-3-nh/.autopilot/"answers-*.used.md >/dev/null 2>&1 && ok || bad "answers not kept as used"
 
+name="apply and verify with answers: the prompt names them, they are used up after the session"
+git -C "$P" worktree add -q -b regent/n-answers "$WTROOT/n-answers" master 2>/dev/null
+in_wt n-answers 'mkchange n-answers Approved 0 1'; mkdir -p "$WTROOT/n-answers/.autopilot"
+printf 'admins only\n' > "$WTROOT/n-answers/.autopilot/answers.md"
+step T-3c n-answers --dry-run; expect_has "next: apply"; expect_has "answers to the last NEEDS HUMAN: .autopilot/answers.md"
+scenario ansapply 'sed -i.bak "s/^- \[ \] T-01/- [x] T-01/" ai/changes/$C/tasks.md && rm -f ai/changes/$C/tasks.md.bak; git commit -qam "feat: T-01"; result success 0.3 "AUTOPILOT: DONE"'
+step T-3c n-answers
+expect_has "OUTCOME advanced apply "
+expect_nofile "$WTROOT/n-answers/.autopilot/answers.md"
+printf 'no tests for the log\n' > "$WTROOT/n-answers/.autopilot/answers.md"
+step T-3c n-answers --dry-run; expect_has "next: verify"; expect_has "answers to the last NEEDS HUMAN: .autopilot/answers.md"
+rm -f "$WTROOT/n-answers/.autopilot/answers.md"
+
 name="permission_denials → needs-human listing the denied calls"
 scenario denied 'mkchange "$C" Approved 0 1; result success 0.2 "AUTOPILOT: DONE" "[{\"tool_name\":\"Bash\",\"tool_use_id\":\"x\",\"tool_input\":{\"command\":\"curl https://example.invalid\"}}]"'
 step T-4 t-4-deny --issue "$T/issue.md"

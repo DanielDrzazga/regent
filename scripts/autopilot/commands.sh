@@ -8,6 +8,9 @@
 #
 # A command is a comment on an issue carrying the opt-in label whose whole first line, trimmed, is exactly one of:
 #   /regent status    reply: the next step, the attempts, the spend, the branch, what the issue waits for
+#   /regent accept    take every recommendation of the question the issue is parked with: remove regent-needs-human and
+#                     regent-why:*; the next session reads the accepted questions in answers.md (select.sh _answers).
+#                     Refused with a reply when the park is no question or a question has no `recommended:`
 #   /regent retry     remove regent-failed and regent-needs-human, reset the attempts in the worktree
 #   /regent approve   add regent-approved
 #   /regent spec      add regent-spec, remove regent-auto (the per-issue autonomy labels)
@@ -37,11 +40,15 @@
 #   commands_run       the whole pass; 0 done (or commands = off, or shadow mode: nothing is read or written),
 #                      2 a tracker error. CMD_CHANGED=1 when a command changed the tracker or the kill switch;
 #                      otherwise the list is left in $TICK_TMP/list for select_queue
+#   resume_run         resume = reply: an allowed author's comment newer than the question an issue is parked with
+#                      (regent-why:question) removes regent-needs-human — no command needed, also with commands = off.
+#                      Called after the window check; 0 done, 2 a tracker error. Reads the comments of a parked issue
+#                      only when its `updated` moved (<cursor dir>/<key>.resume)
 #   command_apply <key> <labels> <author> <command> [title] [created]  one command's effect and its reply (with
 #                      <created>: skipped when it is issue-level and another host answered it)
-# Environment: CFG_COMMANDS (config.sh); TICK_TMP (autopilot.sh); STOP_FILE, AP_HOME.
+# Environment: CFG_COMMANDS, CFG_RESUME (config.sh); TICK_TMP (autopilot.sh); STOP_FILE, AP_HOME.
 
-CMD_NAMES="status retry approve spec auto stop resume abandon approve-split"
+CMD_NAMES="status accept retry approve spec auto stop resume abandon approve-split"
 L_SPEC_ONLY=regent-spec; L_AUTO=regent-auto
 
 # _cmd_dir: the cursor directory of this project
@@ -75,11 +82,17 @@ _cmd_scan() {
 # _cmd_reply <key> <command> <author> <text>
 _cmd_reply() { _post "$1" "Regent autopilot: \`/regent $2\` ($3) — $4"; }
 
+# _cmd_needs <labels>: what a parked issue waits for
+_cmd_needs() {
+  if [ "$CFG_RESUME" = reply ] && _has "$1" "$L_WHY:question"; then echo "answer the question in a comment (another kind of stop: remove $L_NEEDS)"
+  else echo "answer the question in a comment, then remove $L_NEEDS"; fi
+}
+
 # _cmd_status <key> <labels>: the reply text of /regent status
 _cmd_status() {
   local key=$1 labels=$2 change approved=0 att=0 waits other
   if _has "$labels" "$L_EPIC"; then waits="nothing: an epic — its child issues carry the work"
-  elif _has "$labels" "$L_NEEDS"; then waits="a person: answer the question in a comment, then remove $L_NEEDS"
+  elif _has "$labels" "$L_NEEDS"; then waits="a person: $(_cmd_needs "$labels")"
   elif _has "$labels" "$L_FAILED"; then waits="a person: remove $L_FAILED (or /regent retry)"
   elif _has "$labels" "$L_REVIEW" && _has "$labels" "$L_REWORK"; then waits="a rework round of the MR's review comments ($L_REWORK)"
   elif _has "$labels" "$L_REVIEW"; then waits="the review of the MR — autopilot is done"
@@ -132,6 +145,46 @@ _cmd_split() {
   echo "split into $SPLIT_KEYS — this issue is an epic now ($L_EPIC)"
 }
 
+# _why_other <labels>: the category of a regent-why label that is no question (tools, rule, rework, split), else nothing
+_why_other() {
+  local l _al
+  IFS=, read -ra _al <<< "$1"
+  for l in "${_al[@]}"; do case "$l" in "$L_WHY":question) ;; "$L_WHY":*) echo "${l#"$L_WHY":}"; return 0 ;; esac; done
+}
+
+# _nh_state <key> [until]: the question the issue is parked with, from its comments (those up to <until>): one line
+# <questions> <TAB> <first without a recommendation> <TAB> <author of the newest answer after it> <TAB> <resumed 0|1> —
+# nothing without a question; 2 on a tracker error. An answer: a comment of an allowed author, no command, not the runner's
+_nh_state() {
+  local c me
+  c=$(trk comments "$1" "$EPOCH_ISO") || return 2
+  me=$(_whoami) || return 2
+  _nh_env "$me"
+  printf '%s\n' "$c" | awk -F '\t' -v until="${2:-}" "$NH_AWK"'
+    NF >= 3 && (until == "" || $2 <= until) {
+      if (nh_park($3)) { if (nh_trusted($1)) { q = $3; who = ""; done = 0 } next }
+      if (q == "") next
+      if ($3 ~ /^Regent autopilot: answer of / && nh_trusted($1)) { done = 1; next }
+      if (nh_own($3) || nh_command($3) || !nh_allowed($1)) next
+      who = $1; done = 0
+    }
+    END { if (q != "" && nh_read(nh_unesc(q))) printf "%d\t%d\t%s\t%d\n", NH_N, NH_BAD, who, done }'
+}
+
+# _cmd_accept <key> <labels> <created>: the reply of /regent accept; 0 accepted (the labels are the caller's), 1 refused,
+# 2 a tracker error
+_cmd_accept() {
+  local st n bad other
+  if ! _has "$2" "$L_NEEDS"; then echo "nothing to accept: the issue does not wait for an answer."; return 1; fi
+  other=$(_why_other "$2")
+  if [ -n "$other" ]; then echo "nothing to accept: the issue is not parked with a question ($L_WHY:$other). To do: $(attn_todo needs-human "$other")."; return 1; fi
+  st=$(_nh_state "$1" "$3") || return 2
+  if [ -z "$st" ]; then echo "nothing to accept: the last stop asks no numbered question. Read its comment, then remove \`$L_NEEDS\`."; return 1; fi
+  n=$(printf '%s' "$st" | cut -f1); bad=$(printf '%s' "$st" | cut -f2)
+  if [ "$bad" != 0 ]; then echo "not accepted: question $bad has no \`recommended:\`. Answer in a comment, then remove \`$L_NEEDS\`."; return 1; fi
+  echo "$n recommendation$([ "$n" = 1 ] || echo s) accepted, $L_NEEDS removed — the issue is back in the queue."
+}
+
 # _cmd_local <command> <key>: 0 when the command acts on this host alone — stop and resume (its kill switch); retry,
 # abandon, approve-split and status when this host has the issue's worktree
 _cmd_local() {
@@ -163,6 +216,14 @@ command_apply() {
   case "$cmd" in
     status)
       text=$(_cmd_status "$key" "$labels") ;;
+    accept)
+      text=$(_cmd_accept "$key" "$labels" "$created"); rc=$?
+      case "$rc" in
+        0) # shellcheck disable=SC2046
+           trk label "$key" "-$L_NEEDS" $(attn_why_off "$labels") || return 2
+           CMD_CHANGED=1 ;;
+        2) echo "ERROR tracker comments failed for $key — no work this tick"; return 2 ;;
+      esac ;;
     retry)
       # shellcheck disable=SC2046
       trk label "$key" "-$L_FAILED" "-$L_NEEDS" $(attn_why_off "$labels") || return 2
@@ -234,5 +295,35 @@ EOF
 $list
 EOF
   [ "$CMD_CHANGED" = 1 ] || printf '%s\n' "$list" > "$TICK_TMP/list"
+  return 0
+}
+
+resume_run() {
+  local list dir key author labels created title updated native st who changed=0
+  [ "$CFG_RESUME" = reply ] || return 0
+  shadow_on && return 0
+  if [ -f "$TICK_TMP/list" ]; then list=$(cat "$TICK_TMP/list")
+  else list=$(trk list) || { echo "ERROR tracker list failed — no work this tick"; return 2; }; fi
+  dir=$(_cmd_dir); mkdir -p "$dir" || return 2
+  while IFS="$TAB" read -r key author labels created title updated native <&3; do
+    [ -n "$key" ] || continue
+    _has "$labels" "$L_NEEDS" && _has "$labels" "$L_WHY:question" && [ -z "$(_why_other "$labels")" ] || continue
+    [ -n "$updated" ] && [ "$(cat "$dir/$key.resume" 2>/dev/null)" = "$updated" ] && continue
+    st=$(_nh_state "$key") || { echo "ERROR tracker comments failed for $key — no work this tick"; return 2; }
+    who=$(printf '%s' "$st" | cut -f3)
+    # answered and read before, the label is back: a person holds the issue
+    if [ -n "$who" ] && [ "$(printf '%s' "$st" | cut -f4)" = 0 ]; then
+      # shellcheck disable=SC2046
+      trk label "$key" "-$L_NEEDS" $(attn_why_off "$labels") || return 2
+      changed=1
+      echo "INFO answer of $who on $key: $L_NEEDS removed (resume = reply)"
+      _post "$key" "Regent autopilot: answer of $who read — $L_NEEDS removed, the issue is back in the queue." || return 2
+    fi
+    printf '%s\n' "$updated" > "$dir/$key.resume.tmp" && mv "$dir/$key.resume.tmp" "$dir/$key.resume"
+  done 3<<EOF
+$list
+EOF
+  # the choice of work reads the list again: the labels moved
+  [ "$changed" = 0 ] || rm -f "$TICK_TMP/list"
   return 0
 }

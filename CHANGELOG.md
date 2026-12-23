@@ -5,6 +5,26 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.5.0] - 2026-12-22
+
+### Added
+
+- **`/regent accept`** — one comment takes every recommendation of the question an autopilot issue is parked with and puts
+  the issue back in the queue; the next session reads the accepted questions as its answers. Refused with the reason when
+  the stop is no question or a question has no `recommended:` ([#14](https://github.com/DanielDrzazga/regent/issues/14)).
+- **`resume = reply`** in `ai/autopilot.conf` (default `label`, as before) — an answer by an author in
+  `allowed_authors` is enough, no label to remove; other people's comments neither resume the issue nor reach the session
+  (part D of [#24](https://github.com/DanielDrzazga/regent/issues/24)). An older plugin version rejects the new key: update
+  every host before setting it.
+
+### Fixed
+
+- The `apply` and `verify` sessions after a `NEEDS HUMAN` are told where the answers are, and use them up; before, only
+  `propose` and `rework` were.
+- **GitLab: a delivery could fail although the branch was pushed.** Pushing an unchanged branch with push options lets git
+  die of SIGPIPE now and then, without a message; the tick then reported `git push … failed` and left the merge request to
+  the next one. After a failed push the remote's commit decides now.
+
 ## [2.4.2] - 2026-12-22
 
 ### Fixed

@@ -39,6 +39,8 @@ priority = priority:high,priority:medium,priority:low   # candidates, highest fi
                                 # (jira: the priority's name, e.g. Highest,High,Medium,Low,Lowest), case-insensitive;
                                 # the first one the issue matches is its rank; none → after them
 commands = on                   # on | off — /regent commands in comments of opted-in issues
+resume = label                  # label | reply — how an issue parked with a question goes on: a person removes
+                                # regent-needs-human, or an answer in a comment by an allowed author is enough
 comments.retry = every          # every | first | off — the comment of a step that did not advance and will be retried:
                                 # every attempt, the first attempt only, or none (ticks.log keeps every outcome)
 
