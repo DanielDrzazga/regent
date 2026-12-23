@@ -132,6 +132,10 @@ Results: not yet run.
 - Claude Code with `claude plugin eval`, and `jq`.
 - On Linux `bubblewrap` and `socat` — the eval runs Bash only in a sandbox (macOS has it built in).
   Without a sandbox use `--no-bash`, and compare only with a baseline also made with `--no-bash`.
+- The workspace of a run is created under `TMPDIR`. On Linux the eval's Bash sandbox can make everything below `/tmp`
+  read-only (seen with Claude Code 2.1.356): every Bash call of the session exits 1 and nothing is committed, while the
+  scores only look lower. Point it at a directory outside `/tmp` first: `mkdir -p ~/.cache/regent-eval && export
+  TMPDIR=~/.cache/regent-eval`.
 - Evals spend your plan's usage: one case run is a full skill run. Plan them around the 5-hour window.
 - The eval refuses to run Bash when `~/.docker` holds a symlink — and Docker Desktop recreates its
   CLI plugin links there on every start. Run the evals with an empty `HOME` instead, logged in with a
