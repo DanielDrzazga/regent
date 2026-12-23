@@ -19,8 +19,10 @@
     skill says and end with `NEEDS HUMAN` listing these questions only.
   The effect decides, not how technical the question sounds, nor that a recommendation exists. In doubt → a person.
   An assumption settles a question only: a 🔴 finding, an AC without a test, a `BLOCK` or a blocking `WARN` stays what it is.
-- `/regent:verify` › `## Stage 6: Security Review` — runs in every unattended verify, trigger or not: delegate
-  it and record its real status in the stage row, never N/A (the runner checks the row).
+- `/regent:verify` › `## Stage 6: Security Review` — runs in the first round and in every full re-run, trigger or not:
+  delegate it and record its real status in the stage row, never N/A (the runner checks the last row of the file). In a
+  narrow re-run the `security:` line of `sdd-check.sh recheck` decides: `run` → delegate it for the diff; `keep` → do not
+  run it and leave its row out of the new table: the row of the earlier round stays valid.
 - `/regent:verify` › `## Verdict and writing the result` — a `regent:dba` `WARN` counts as not accepted;
   its risks become a `NEEDS HUMAN` question.
 - `/regent:verify` › `## FAIL path` — TRACKED: commit the appended Fixes round of tasks.md as well

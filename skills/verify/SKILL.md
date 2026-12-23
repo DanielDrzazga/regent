@@ -44,6 +44,16 @@ migrations or other state-changing commands" — the agents' "Review mode" secti
 
 ## Step 0: Find the change
 
+`ai/changes/{name}/verification.md` already exists → this is a **re-run**. Before you read anything else:
+```
+bash ${CLAUDE_PLUGIN_ROOT}/scripts/sdd-check.sh recheck {name}   # what changed since the last round, and how much runs again
+```
+- `scope: narrow` → read only verification.md and tasks.md, run the two fact scripts below (an open task stops here too), and
+  go on with `${CLAUDE_PLUGIN_ROOT}/skills/verify/rerun.md`.
+  The script has checked that the delta spec and design.md are the ones the last round judged.
+- `scope: full — {reason}` → everything below, as in a first run; `rerun.md` only for the format of verification.md. Name
+  the reason in the report.
+
 Read **directly with Read**:
 
 ```
@@ -286,7 +296,7 @@ only rule for whether a verdict blocks — the agent definitions say what each v
 acceptance makes it 🟡 (record "accepted by the user: {risk}" under Issues) — anything else is FAIL.
 
 **WRITE the result to `ai/changes/{name}/verification.md`** — without it `/regent:archive` refuses
-(a re-run after FAIL: "FAIL path" → round format), and `sdd-check.sh drift` (archive Step 0) reports
+(a re-run: the round format of `rerun.md`), and `sdd-check.sh drift` (archive Step 0) reports
 ERROR for `Verdict: PASS` with 🔴 / ❌ in any table row:
 
 ```markdown
@@ -325,7 +335,7 @@ Commit HEAD: {hash}
 - [Stage 3] 🟡 Missing error handling in file.ts:45
 ```
 
-The top header (the file's FIRST `Verdict:`) is overwritten by every re-run ("FAIL path"); `## Run 1` is
+The top header (the file's FIRST `Verdict:`) is overwritten by every re-run (`rerun.md`); `## Run 1` is
 written once and never edited, so round 1 keeps its real date and verdict.
 
 **Commit it** (mode per `context/sdd.md`; also on FAIL and on every re-run): TRACKED →
@@ -354,33 +364,12 @@ Show the user the same table + issues + the next step:
    `- [ ] T-09: [BE] {what} — REQ-001/AC-2 — gap: incomplete — verification: {test}`
    TRACKED: the appended tasks reach git with the first
    `/regent:apply` 4c commit of tasks.md.
-3. Re-run: Stage 1 (always) + ONLY the failed stages (2-9).
-4. Update verification.md — the round format below — and commit it (as in "Verdict and writing the result").
+3. Re-run: `/regent:verify {name}` — Step 0 decides between a full run and a narrow one (`rerun.md`).
+4. Update verification.md — the round format of `rerun.md`, after a full re-run too — and commit it (as in "Verdict and writing the result").
 ```
 
-**verification.md after a re-run** — `sdd-check drift`, `/regent:archive` and the dashboard read the FIRST
-`Verdict:` / `Date:` / `Commit HEAD:` in the file, so:
-
-- the header lines at the top always describe the **latest** round: overwrite them in place
-  (a PASS round under a `Verdict: FAIL` header leaves the change blocked in archive; a FAIL round under
-  `Verdict: PASS` lets a broken change through),
-- earlier rounds stay as they were (the whole `## Run 1` section is history; a file without one — written
-  before it existed — is left as it is),
-- each re-run appends a section at the end, with only the stages it repeated — plus every earlier 🔴 / ❌
-  row it fixed (a stage or an AC row) with its new status: `sdd-check drift` takes the LAST row per first
-  cell, so a fixed row left only in round 1 keeps a PASS blocked:
-
-```markdown
-## Re-verify 2 — YYYY-MM-DD
-
-Verdict: PASS
-Commit HEAD: {hash}
-
-| # | Stage | Status |
-|---|-------|--------|
-| 1 | Tests | ✅ |
-| 3 | Code Review | ✅ (fixed: file.ts:45) |
-```
+The narrow re-run (which stages, the delegation prompt) and the format of a repeated verification.md are in
+`${CLAUDE_PLUGIN_ROOT}/skills/verify/rerun.md` — read it in a re-run only.
 
 ```
 

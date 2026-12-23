@@ -120,7 +120,7 @@
 #                                  sync_base call it — 1 with UNARCHIVE_WHY when the archive is not one autopilot commit
 #                                  or the revert conflicts (the revert aborted)
 #   step archive (archive = in-mr) the session `/regent:archive <change> — unattended, in the MR: …` on the change branch
-#                                  under the issue's key (the write profile archive; model / effort routes only); after
+#                                  under the issue's key (the write profile archive; its route: model.archive, no size key); after
 #                                  judge advanced: _archive_seal squashes the session's commits into one `chore: archive
 #                                  <change>` with the trailer `Regent-Archive: <change>`, the retrospective line →
 #                                  .autopilot/retro, `OUTCOME deliver archive` — the archive and the MR in one tick; any
@@ -630,11 +630,11 @@ session_tools() {
 # route_for <step> <size>: the model and effort of a session (docs/autopilot.md#model-routing) — ROUTE_MODEL,
 # ROUTE_EFFORT (empty: no flag) and the key that decided each, ROUTE_MODEL_SRC / ROUTE_EFFORT_SRC (`-`: none). For
 # each field the first set key of: <field>.<step>, <field>.<size>, <field>. A sync session takes apply's keys (it runs
-# the apply profile); any other step (archive, the dependency-update chore) only model / effort. Triage keeps
+# the apply profile), archive its own key but no size key; the dependency-update chore only model / effort. Triage keeps
 # triage.model and the probe haiku — neither calls this. With every key empty the command line is the one before E15
 route_for() {
   local step=$1 size=${2:-} f k n v
-  case "$step" in sync) step=apply ;; propose|apply|verify|rework) ;; *) step=""; size="" ;; esac
+  case "$step" in sync) step=apply ;; propose|apply|verify|rework) ;; archive) size="" ;; *) step=""; size="" ;; esac
   case "$size" in S|M|L) ;; *) size="" ;; esac
   ROUTE_MODEL=""; ROUTE_EFFORT=""; ROUTE_MODEL_SRC=-; ROUTE_EFFORT_SRC=-
   for f in model effort; do

@@ -1135,6 +1135,46 @@ for bad in '../up' '/abs/path' 'a/../b' '.git' 'x y' 'a;rm -rf /' 'a/./b'; do
 done
 mkdir -p "$P/.claude"; printf 'dir=nope\n' > "$P/.claude/regent.conf"; run status; expect_code 2; expect_has '^ERROR no nope/ directory'
 
+# ---------------------------------------------------------------- recheck
+# round <verdict> <security status>: verification.md of a round at HEAD, committed
+round() { printf '# Verification\n\nVerdict: %s\nCommit HEAD: %s\n\n| # | Stage | Status |\n|---|---|---|\n| 3 | Code Review | 🔴 x |\n| 6 | Security Review | %s |\n' "$1" "$(git -C "$P" rev-parse --short HEAD)" "$2" > "$C/verification.md"
+  g add ai; g commit -qm verify; }
+edit() { mkdir -p "$(dirname "$P/$1")"; printf '%s\n' "${2:-// fix}" >> "$P/$1"; g add "$1"; g commit -qm "fix $1"; }
+
+name="recheck: no verification.md → the first round, full"; fresh; run recheck add-login
+expect_code 0; expect_has 'scope: full — no .*verification.md: the first round'; expect_has 'security: run'
+name="recheck: only answers since (no file changed) → narrow, security kept"; fresh; round FAIL "✅"; run recheck add-login
+expect_code 0; expect_has 'last round: [0-9a-f]+ \(FAIL\) — since then files: 0, lines: 0'
+expect_has 'scope: narrow — no file changed since'; expect_has 'security: keep — its last status is "✅"'
+name="recheck: a fix in Affected Files → narrow with the diff; code changed → security runs"; edit src/auth/login.ts; run recheck add-login
+expect_has 'changed: src/auth/login.ts'; expect_has 'scope: narrow — review git diff [0-9a-f]+$'; expect_has 'security: run — code changed: src/auth/login.ts'
+name="recheck: an uncommitted fix counts"; fresh; round FAIL "✅"; echo '// fix' >> "$P/src/auth/login.ts"; run recheck add-login
+expect_has 'changed: src/auth/login.ts'
+name="recheck: only tests and documents → narrow, security kept"; fresh; round FAIL "✅ PASS"; edit tests/new.test.ts; run recheck add-login
+expect_has 'scope: narrow — review'; expect_has 'security: keep'
+name="recheck: security not green (🔴, ⚠️, N/A, no row) → run"
+for st in "🔴 XSS" "⚠️ WARN" "N/A"; do fresh; round FAIL "$st"; run recheck add-login; expect_has "security: run — its last status is not green: $st"; done
+fresh; round FAIL "✅"; sed -i.b '/Security Review/d' "$C/verification.md"; rm -f "$C/verification.md.b"; run recheck add-login; expect_has 'not green: no Security Review row'
+name="recheck: the last round's row decides"; fresh; round FAIL "🔴 XSS"; printf '\n## Re-verify 2\n\n| # | Stage | Status |\n|---|---|---|\n| 6 | Security Review | ✅ fixed |\n' >> "$C/verification.md"; run recheck add-login
+expect_has 'security: keep — its last status is "✅ fixed"'
+name="recheck: a changed delta spec, design or a new spec file → full"; fresh; round FAIL "✅"
+spec=$(ls "$C"/specs/*.md | head -n 1); echo '- [ ] AC-9: new' >> "$spec"; run recheck add-login
+expect_has "scope: full — the contract changed: ai/changes/add-login/specs/${spec##*/}"; expect_has 'security: run — the scope is full'
+g checkout -- ai; echo x >> "$C/design.md"; g add ai; g commit -qm d; run recheck add-login; expect_has 'scope: full — the contract changed: ai/changes/add-login/design.md'
+fresh; round FAIL "✅"; echo '## ADDED' > "$C/specs/other.md"; run recheck add-login; expect_has 'contract changed: ai/changes/add-login/specs/other.md'
+name="recheck: a file outside Affected Files → full"; fresh; round FAIL "✅"; edit src/billing/pay.ts; run recheck add-login
+expect_has 'scope: full — outside Affected Files: src/billing/pay.ts'
+name="recheck: a large diff → full"; fresh; round FAIL "✅"; edit src/auth/login.ts "$(awk 'BEGIN { for (i = 0; i < 301; i++) print "// " i }')"; run recheck add-login
+expect_has 'scope: full — a large diff'
+name="recheck: a merge since the round, a commit that is gone or on another branch → full"; fresh; round FAIL "✅"
+g checkout -qb side HEAD~1; edit README.md; g checkout -q -; g merge -q --no-edit side; run recheck add-login; expect_has 'scope: full — another branch was merged in'
+fresh; round FAIL "✅"; sed -i.b 's/^Commit HEAD: .*/Commit HEAD: deadbeefdeadbeef/' "$C/verification.md"; rm -f "$C/verification.md.b"; run recheck add-login; expect_has 'scope: full — commit deadbeefdeadbeef of the last round is not available'
+fresh; g checkout -qb side; edit src/auth/login.ts; round FAIL "✅"; cp "$C/verification.md" "$T/v"; g checkout -q -; cp "$T/v" "$C/verification.md"; run recheck add-login; expect_has 'of the last round is not in this branch'
+name="recheck: LOCAL mode — the contract is compared by time"; fresh; g rm -rq --cached ai; echo /ai/ >> "$P/.git/info/exclude"; g commit -qm local
+printf 'Verdict: FAIL\nCommit HEAD: %s\n' "$(git -C "$P" rev-parse HEAD)" > "$C/verification.md"; touch -t 202601010000 "$C"/specs/*.md "$C/design.md"; run recheck add-login
+expect_has 'scope: narrow — no file changed'
+touch -t 203001010000 "$C/design.md"; run recheck add-login; expect_has 'scope: full — the contract changed: ai/changes/add-login/design.md'
+
 # ---------------------------------------------------------------- usage
 name="usage: no arguments"; fresh; run
 expect_code 2

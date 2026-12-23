@@ -131,11 +131,11 @@ tkeys=$(sed -n 's/^\([a-z][A-Za-z0-9_.]*\) *=.*/\1/p' "$TEMPLATE" | sort)
 dkeys=$(printf '%s\n' "$defaults" | sed 's/ = .*//' | sort)
 [ "$tkeys" = "$dkeys" ] && ok || bad "template keys differ from config.sh keys"
 
-name="model routing (E15): the 14 keys default empty; effort takes a value of claude's --effort"
+name="model routing (E15): the 16 keys default empty; effort takes a value of claude's --effort"
 conf "# nothing set"
 load; expect_code 0
-for k in model.S model.M model.L model.propose model.apply model.verify model.rework \
-         effort.S effort.M effort.L effort.propose effort.apply effort.verify effort.rework; do
+for k in model.S model.M model.L model.propose model.apply model.verify model.rework model.archive \
+         effort.S effort.M effort.L effort.propose effort.apply effort.verify effort.rework effort.archive; do
   printf '%s\n' "$out" | grep -qx -- "$k = " && ok || bad "$k not empty by default"
 done
 conf "effort.S = turbo"

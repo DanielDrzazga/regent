@@ -1284,9 +1284,9 @@ step T-150 t-150-route --issue "$T/issue.md"
 expect_code 0
 argv_same t-150-route "/regent:propose t-150-route$PROUTE"
 expect_has 'INFO session: /regent:propose t-150-route — unattended; the request is in .autopilot/issue.md (max $3.00, model default by -, effort default by -)'
-name="routing: the 14 keys written out empty → the same argv"
-conf "model.S =" "model.M =" "model.L =" "model.propose =" "model.apply =" "model.verify =" "model.rework =" \
-  "effort.S =" "effort.M =" "effort.L =" "effort.propose =" "effort.apply =" "effort.verify =" "effort.rework ="
+name="routing: the 16 keys written out empty → the same argv"
+conf "model.S =" "model.M =" "model.L =" "model.propose =" "model.apply =" "model.verify =" "model.rework =" "model.archive =" \
+  "effort.S =" "effort.M =" "effort.L =" "effort.propose =" "effort.apply =" "effort.verify =" "effort.rework =" "effort.archive ="
 rm -f "$T/claude.argv"
 step T-151 t-151-route --issue "$T/issue.md"
 expect_code 0
@@ -1335,13 +1335,17 @@ expect_code 0
 case " $(argv_line)" in *" --settings $WTROOT/t-154-route/.autopilot/settings.json --model haiku --effort low ") ok ;; *) out=$(argv_line); bad "not --model haiku --effort low" ;; esac
 expect_has "model haiku by model, effort low by effort.M"
 
-name="routing: route_for — the step key, then the size key, then model / effort; sync takes apply's; archive and the chore only model / effort"
+name="routing: route_for — the step key, then the size key, then model / effort; sync takes apply's; archive its own key, never a size key; the chore only model / effort"
 conf "model = opus" "model.S = haiku" "model.apply = sonnet" "effort.apply = low" "effort.S = high"
 route_of sync S;              expect_has "sonnet|model.apply|low|effort.apply"
 route_of apply S;             expect_has "sonnet|model.apply|low|effort.apply"
 route_of verify S;            expect_has "haiku|model.S|high|effort.S"
 route_of verify M;            expect_has "opus|model||-"
 route_of archive S;           expect_has "opus|model||-"
+route_of dependency-update S; expect_has "opus|model||-"
+conf "model = opus" "model.S = haiku" "model.archive = sonnet" "effort.archive = low" "effort.S = high"
+route_of archive S;           expect_has "sonnet|model.archive|low|effort.archive"
+route_of apply S;             expect_has "haiku|model.S|high|effort.S"
 route_of dependency-update S; expect_has "opus|model||-"
 conf
 route_of propose S;           expect_has "|-||-"

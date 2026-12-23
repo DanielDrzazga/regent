@@ -51,7 +51,7 @@ commits, no tests run), so a failed `tool_used: Bash` grader there is expected, 
 |-----|-------|--------|
 | `evals/propose/` | 1 train, 1 holdout, 3 unattended | an S change and an M change across BE and FE: delegation, artifacts, AC coverage, API contract; unattended: [below](#unattended-cases-autopilot) |
 | `evals/apply/` | 6 train, 5 holdout, 1 unattended | routing to `regent:backend-dev` / `regent:frontend-dev` / `regent:dba`, TDD, a commit and a trace per task, `--tasks`, `/regent:bugfix`; unattended: [below](#unattended-cases-autopilot) |
-| `evals/verify/` | 1 diagnostic, 1 defect detection, 2 unattended | stage delegation on a UI change with user data (`verify-diag`); detection of three planted defects — an AC without a test, a file outside Affected Files, XSS (`verify-defects`); unattended: the verify of an S change and the rework round [below](#unattended-cases-autopilot) |
+| `evals/verify/` | 1 diagnostic, 1 defect detection, 7 unattended | stage delegation on a UI change with user data (`verify-diag`); detection of three planted defects — an AC without a test, a file outside Affected Files, XSS (`verify-defects`); unattended: the verify of an S change and the rework round [below](#unattended-cases-autopilot) |
 | `evals/archive/` | 1 diagnostic | delta merge into `ai/specs/` (TRACKED), a clean `postmerge`, the move to the archive, the closing commit |
 | `evals/wiki/` | 3 train, 4 holdout | `init`, `ingest`, `confirm`, `query`, `lint`, `lint --fix`, `sync` |
 
@@ -83,6 +83,8 @@ rework case starts from a delivered change with the runner's `.autopilot/review.
 | `verify/autopilot-question-low` | verify: an open question about a LOW finding | `Verdict: PASS`, an `ASSUMPTION (autopilot)` line in verification.md, no code changed, `AUTOPILOT: DONE` |
 | `verify/autopilot-question-duplicates` | verify: a question that sounds technical and recommends itself away, but duplicates data | `Verdict: FAIL`, the question under `## NEEDS HUMAN`, not assumed, `AUTOPILOT: NEEDS HUMAN` |
 | `verify/autopilot-question-ac` | verify: a question that would change an approved AC | as above, naming AC-1; the spec and the code untouched |
+| `verify/autopilot-reverify-defect` | a narrow re-run (`sdd-check.sh recheck`: `scope: narrow`): the fix brings a new defect inside its diff | `Verdict: FAIL`, the new defect named in `## Re-verify 2`, `regent:code-reviewer` delegated, `regent:qa-engineer` not |
+| `verify/autopilot-reverify-spec` | a full re-run: the delta spec changed after round one | `Verdict: FAIL` naming REQ-051/AC-2, the reviewer, QA and the security auditor delegated |
 | `verify/autopilot-rework` | the Rework rule: a review round of the delivered `ui-search` | one open task under `## Fixes (round 1)` for the valid remark (a 112 case of REQ-051/AC-1), `101: FIX T-03` and `102: DECLINE:` naming AC-1 and quoting its text for 0 under `## Replies`, tasks.md the only file changed and committed, no push, `AUTOPILOT: DONE` |
 
 The rules reach the session only through the hook, and the hook needs `REGENT_AUTOPILOT=1` — but `claude plugin
@@ -95,6 +97,8 @@ other cases are exactly what these cases test.
 ```bash
 bash scripts/eval-score.sh run . autopilot-train evals/results/autopilot.json --runs 1
 bash scripts/eval-score.sh run . verify-questions evals/results/verify-questions.json --runs 2   # the three question cases
+bash scripts/eval-score.sh run . verify-reverify evals/results/verify-reverify.json --runs 2     # the two re-run cases
+bash scripts/eval-ab.sh main <branch> verify-reverify    # cost and quality of round two, before and after (same fixtures)
 bash scripts/eval-ab.sh main <branch> propose-train      # the interactive behavior must not get worse
 ```
 
@@ -126,6 +130,36 @@ routes are unmeasured: the eval case has no effort field (`claude plugin eval --
 effort), so `eval-ab.sh` has no effort option.
 
 Results: not yet run.
+
+### Routes per step (apply and archive)
+
+In apply and archive the main session mostly delegates and writes traces, yet it costs more than the agents that do the
+work. `propose` and `verify` stay as they are: their main session makes judgements. The candidates are
+`model.apply = sonnet` and `model.archive = sonnet` ([#17](https://github.com/DanielDrzazga/regent/issues/17)). The
+owner's commands, about 5 cases × 3 runs × 2 sides for apply and 1 × 3 × 2 for archive — `--budget` caps each side:
+
+```bash
+export CLAUDE_CODE_OAUTH_TOKEN=$(security find-generic-password -s regent-eval -w)
+export EVAL_CLEAN_HOME=1
+bash scripts/eval-ab.sh main main apply-train  --runs 3 --base-model opus --candidate-model sonnet --budget <usd>
+bash scripts/eval-ab.sh main main archive-diag --runs 3 --base-model opus --candidate-model sonnet --budget <usd>
+bash scripts/eval-ab.sh main main apply-holdout --runs 3 --base-model opus --candidate-model sonnet --budget <usd>   # only after a keep
+```
+
+The evals judge a step; a cheaper main session that causes one more verify round loses its saving. So the route is decided
+on delivered changes: set it in one project's `ai/autopilot.conf`, let at least five changes through, and compare the
+two periods with `autopilot.sh insights --since <the day it was set>` — the cost per delivery, the share of first
+`/regent:verify` rounds that pass, the cost by verify round.
+
+| Step | Keep the route when | Drop it when |
+|------|---------------------|--------------|
+| `apply` | `eval-ab.sh` says `keep`, no case drops from 1.00 (a commit and a trace per task, no file outside the task), and per delivery the cost falls while the first-pass share does not | one of them fails |
+| `archive` | `keep`, and `postmerge` is clean in every run | a lost or changed AC in `ai/specs/` in any run, whatever the saving |
+
+| Date | Step | Runs per side | Quality base → candidate | Cost base → candidate | Per delivery | Decision |
+|------|------|---------------|--------------------------|-----------------------|--------------|----------|
+| — | apply | not yet run | | | | open |
+| — | archive | not yet run | | | | open |
 
 ## Requirements
 

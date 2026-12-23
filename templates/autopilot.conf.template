@@ -161,10 +161,12 @@ model.propose =                 # per step; a step key wins over a size key
 model.apply =                   # also a sync session (conflicts = session: the apply profile)
 model.verify =
 model.rework =
-effort.S =                      # the same seven for effort: empty or a value of claude's --effort
+model.archive =                 # the archive session (archive = in-mr | mr); no size key applies to it
+effort.S =                      # the same eight for effort: empty or a value of claude's --effort
 effort.M =
 effort.L =
 effort.propose =
 effort.apply =
 effort.verify =
 effort.rework =
+effort.archive =

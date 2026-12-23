@@ -156,13 +156,15 @@ model.propose|str|
 model.apply|str|
 model.verify|str|
 model.rework|str|
+model.archive|str|
 effort.S|effort|
 effort.M|effort|
 effort.L|effort|
 effort.propose|effort|
 effort.apply|effort|
 effort.verify|effort|
-effort.rework|effort|'
+effort.rework|effort|
+effort.archive|effort|'
 # the default protected_paths name the autopilot config and the docs in the SDD directory (ai/ in the template)
 if [ "$SD" != ai ]; then
   _pp_ai=',ai/autopilot.conf,ai/docs/**,'; _pp_sd=",$SD/autopilot.conf,$SD/docs/**,"
