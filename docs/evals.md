@@ -158,8 +158,24 @@ two periods with `autopilot.sh insights --since <the day it was set>` — the co
 
 | Date | Step | Runs per side | Quality base → candidate | Cost base → candidate | Per delivery | Decision |
 |------|------|---------------|--------------------------|-----------------------|--------------|----------|
-| — | apply | not yet run | | | | open |
-| — | archive | not yet run | | | | open |
+| 2026-12-23 | apply (`apply-train`) | 3 | 1.00 → 1.00 | 3.10 → 1.84 USD (-41%) | not measured | `keep` |
+| 2026-12-25 | apply (`apply-holdout`) | 3 | 0.983 → 0.992 | 3.85 → 2.11 USD (-45%) | not measured | script: `discard`; read as judge noise, see below |
+| 2026-12-23 | archive (`archive-diag`) | 3 | 1.00 → 1.00 | 0.39 → 0.22 USD (-45%) | not measured | `keep` |
+
+Both sides ran on 2.11.0 (`5562433`), Opus against Sonnet in the main session; a cost is the sum of per-case medians.
+
+- **`model.archive = sonnet`: recommended.** `postmerge` was clean in all six runs. The graders check that the
+  requirements and their ACs are in the merged spec, not every word of them; `spec-writer` does the merge, on the same
+  model on both sides.
+- **`model.apply = sonnet`: ready for a trial in one project, not yet recommended.** On the holdout `eval-ab.sh`'s rule
+  says `discard`: `holdout-fe-three` went from 1.00 to 0.96, one failed `detail-code` in 15 runs (judge votes PASS
+  FAIL FAIL). The file it failed is the same, but for its comment line, as the one from another Sonnet run of that case,
+  which got PASS PASS PASS, so the drop is the judge's, not the model's. The Opus side lost a point to a real gap: a
+  regression test without the assertion on the raw tag. The rule above still asks for five deliveries before the route is kept.
+- The Opus side of the holdout comes from two runs: a usage limit broke two of the three `holdout-four-tasks` runs, so
+  all three runs of that case were repeated on the same commit and the other four cases were kept.
+
+The defaults stay empty.
 
 ## Requirements
 

@@ -5,6 +5,15 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.11.1] - 2026-12-25
+
+### Changed
+
+- The results of the A/B of `model.apply` and `model.archive` (Opus against Sonnet, 3 runs per side) are in
+  [docs/evals.md](docs/evals.md#routes-per-step-apply-and-archive): `model.archive = sonnet` is recommended (-45% cost, the
+  same quality), `model.apply = sonnet` (-41% and -45%) is ready for a trial in one project. The defaults stay empty
+  ([#17](https://github.com/DanielDrzazga/regent/issues/17)).
+
 ## [2.11.0] - 2026-12-23
 
 ### Added
