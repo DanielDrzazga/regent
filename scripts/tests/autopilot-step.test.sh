@@ -313,6 +313,13 @@ step T-5 t-5-budget; expect_code 12; expect_has "limit-hit"
 [ "$(calls)" = 0 ] && ok || bad "claude called during a limit"
 rm -f "$H/limit-until"
 
+name="the five-hour limit's own words, without a rate_limit_event → limit, not a counted attempt"
+scenario limit5h 'echo "You'"'"'ve hit your 5-hour limit · resets 5:20pm (Europe/Warsaw)" >&2; exit 1'
+step T-5 t-5-budget
+expect_code 12; expect_has "OUTCOME limit propose "
+out=$(cat "$WTROOT/t-5-budget/.autopilot/attempts"); [ "$out" = "propose	1" ] && ok || bad "attempts changed by a limit"
+rm -f "$H/limit-until"
+
 name="a rate_limit_event whose status is not allowed → limit"
 scenario rejected 'rl rejected; result success 0.1 "AUTOPILOT: DONE"'
 step T-6 t-6-rl --issue "$T/issue.md"
