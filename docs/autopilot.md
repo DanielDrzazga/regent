@@ -11,6 +11,79 @@ step). The human gate moves from "approve the proposal in
 the session" to "review the MR" — with `autonomy = spec` also "accept the Draft proposal" — it does not disappear.
 The design and the build order are in [plans/autopilot.md](plans/autopilot.md).
 
+New here? Start with the [quick start for GitLab](#quick-start-gitlab) — one page, GitHub included. The rest of this page is
+the reference.
+
+## Quick start (GitLab)
+
+From an SDD project to a first shadow night. You need a project with `ai/docs/` (`/regent:init`) whose `origin` is the
+GitLab project, `jq`, `curl` and a logged-in `claude` on the machine, and on Linux also `bwrap` (bubblewrap) and `socat`.
+On GitHub follow the same steps with [these differences](#the-same-on-github).
+
+1. **The bot's token.** In the GitLab project: *Settings → Access tokens*, role **Developer**, scopes `api` and
+   `write_repository`. GitLab makes a bot user for it. No project access tokens on your plan → a separate GitLab user with
+   the Developer role and a personal access token with the same scopes. Do not use your own token: its user may not be in
+   `allowed_authors`.
+2. **The base branch.** *Settings → Repository → Protected branches*: "Allowed to push and merge" for the default branch is
+   **Maintainers** or **No one**, so the server refuses a push from the bot.
+3. **The secrets file**, outside the repo. Write the token into both lines with an editor:
+
+   ```bash
+   mkdir -p ~/.config/regent && touch ~/.config/regent/autopilot.env && chmod 600 ~/.config/regent/autopilot.env
+   ```
+
+   ```ini
+   REGENT_TRACKER_TOKEN=<the bot's token>
+   REGENT_GIT_TOKEN=<the bot's token>
+   ```
+
+   A machine nobody logs into also needs `CLAUDE_CODE_OAUTH_TOKEN=<what claude setup-token prints>`.
+4. **The config**, `ai/autopilot.conf`. Change the first three values, then commit the file; every key left out has its
+   [default](#config--aiautopilotconf):
+
+   ```ini
+   tracker.host = gitlab.example.com
+   tracker.project = group/app
+   allowed_authors = alice            # GitLab user names whose issues may run, comma-separated
+   tracker = gitlab
+   enabled = true
+   mode = shadow                      # only logs what it would do; live = works
+   autonomy = spec                    # stops at a Draft proposal for you to accept
+   schedule.window = 22:00-07:00
+   budget.five_hour_usd = 15
+   budget.weekly_usd = 150
+   ```
+
+   `origin` is an ssh URL → add `git.push_url = https://gitlab.example.com/group/app.git`, because the token works over https
+   only.
+5. **Check it** in the project root. Every `ERROR` line must be gone; a `WARN` may stay:
+
+   ```bash
+   REGENT=$(jq -r '.plugins["regent@regent"][0].installPath' ~/.claude/plugins/installed_plugins.json)
+   bash "$REGENT/scripts/autopilot.sh" doctor
+   ```
+6. **A first issue.** Create the labels `regent` and `regent-approved` in the project. Set `regent` on a small issue written by someone in
+   `allowed_authors`. `bash "$REGENT/scripts/autopilot.sh" status --tracker` now lists it as runnable.
+7. **A shadow night.** Install the schedule, and in the morning read what autopilot would have done and at what estimated
+   cost:
+
+   ```bash
+   bash "$REGENT/scripts/autopilot.sh" schedule install
+   bash "$REGENT/scripts/autopilot.sh" shadow-report
+   ```
+8. **Live.** Set `mode = live` and commit. The next night opens a draft MR with the proposal; add the label
+   `regent-approved` to the issue to accept it, and the following ticks build it up to an MR for your review.
+
+A plugin update moves the plugin: set `REGENT` and run `schedule install` again. To hold one issue back, set `regent-skip` on
+it; to stop everything, `bash "$REGENT/scripts/autopilot.sh" stop`.
+
+### The same on GitHub
+
+- Token: a fine-grained personal access token of a separate user with write access to this one repository, with Issues, Pull
+  requests and Contents read and write.
+- Base branch: a ruleset with "Require a pull request before merging", with the bot not on the bypass list.
+- Config: `tracker = github`, `tracker.project = owner/repo`, no `tracker.host`; `allowed_authors` holds GitHub logins.
+
 ## How it works
 
 ```
@@ -71,7 +144,7 @@ adapters, `sdd-check`, the sessions and their hooks use the same directory in a 
 
 ## Setup
 
-In this order; the commands run in the project root. `${CLAUDE_PLUGIN_ROOT}` is the plugin's directory
+The full version of the [quick start](#quick-start-gitlab), for every tracker. In this order; the commands run in the project root. `${CLAUDE_PLUGIN_ROOT}` is the plugin's directory
 (`~/.claude/plugins/cache/regent/regent/<version>/` for an install from the marketplace).
 
 1. **The bot account and its token.** Create the tracker token as [Bot account](#bot-account) describes and
@@ -152,7 +225,7 @@ keys also move the task for people — the card to a list, the issue to a status
 with `github.project`) to an option of a project's Status field — by default to one named like `In Progress`, `Doing`,
 `Review` or `Blocked` when the board, workflow or project has one ([Task status](#task-status)).
 A person sets the opt-in label (`label`, default
-`regent`) and `regent-approved`; the runner sets and removes the rest. The runner's label names are fixed — `label`
+`regent`), `regent-approved` and the other labels marked *person* below; the runner sets and removes the rest. The runner's label names are fixed — `label`
 renames only the opt-in.
 
 | Label                | Meaning                                                | Set by | What a person does                                                                                                                   |
@@ -168,16 +241,33 @@ renames only the opt-in.
 | `regent-review`      | the MR is open; autopilot is done                      | runner | reviews and merges the MR (with `archive = off`, then runs `/regent:archive` on a branch from the base; `mr` and `in-mr`: [archive](#archive)); review comments to fix → `regent-rework` |
 | `regent-rework`      | take the MR's review comments and failed pipeline into a fix round ([review and CI feedback](#review-and-ci-feedback)) | person (`rework = label`) | sets it beside `regent-review` after commenting on the MR; the runner removes it when the round is delivered |
 | `regent-failed`      | circuit breaker: `budget.per_task_usd` reached, or a session left uncommitted changes | runner | reads the comment (the spend and the reason); removes the label to try again — uncommitted files are set aside first ([steps](#steps)) |
+| `regent-skip`        | kept out of the queue, whatever its other labels say ([taking one issue out](#taking-one-issue-out)) | person | sets it to hold an issue back without touching the opt-in label; removes it → back in the queue at the next tick |
 | `regent-stop`        | remote kill switch, on any open issue                  | person | sets it to stop autopilot on every host that watches the project; removes it and runs `autopilot.sh resume` to start again ([from the tracker](#controlling-autopilot-from-the-tracker)) |
 | `regent-epic`        | split into child issues ([large issues](#large-issues)); not runnable | runner | nothing — the children carry the work; removing the label (and the opt-in) is up to the person when they are done |
 | `regent-chore`       | the issue of an [idle chore](#idle-chores) (`stale`); never opted in | runner | reads the list, fixes the specs or opens follow-up changes, closes the issue |
 | `size:S` / `size:M` / `size:L` | the issue's size — the estimate's size before `tasks.md` exists; marks it triaged | runner ([triage](#triage)) or person | sets it to skip the triage of an issue whose size is known |
 
-An issue is **runnable** when it has the opt-in label, an author in `allowed_authors`, and none of
+An issue is **runnable** when it has the opt-in label, an author in `allowed_authors`, and none of `regent-skip`,
 `regent-needs-human`, `regent-review`, `regent-failed`, `regent-spec-review` without `regent-approved`, and every issue
 its `Blocked by:` lines name is closed ([dependencies between issues](#dependencies-between-issues)) — an issue in
 `regent-review` comes back only for a [rework round](#review-and-ci-feedback). Removing the
 opt-in label takes an issue out of the queue at the next tick (work in flight stays on its branch).
+
+### Taking one issue out
+
+`regent-skip` keeps one issue out of the queue on every tracker, while the opt-in label and the rest stay as they are.
+Each tick that reads the queue prints `SKIP <key> regent-skip (kept out of the queue by a person)`, and
+`autopilot.sh status --tracker` prints the same line, so a forgotten label is seen. Only a person sets or removes it: no
+step and no `/regent` command does.
+
+- **An issue not started** does not start: no claim, no triage, no comment.
+- **An issue in progress** takes no next step. A session that runs when the label is set finishes, and its result is
+  handled as always (a commit, a push, a label). The worktree, the branch and the labels stay, so the work goes on from the
+  same step when the label is gone. To stop the running session too, use the [kill switch](#controlling-autopilot-from-the-tracker).
+- **An issue in `regent-review`** gets no rework round and no merge of the base; its MR stays open and a person can merge it.
+- **Issues it blocks** (`Blocked by:`) keep waiting, as it is still open.
+- A parked issue with the label is still listed under [what waits for you](#what-waits-for-you). A skipped issue does not
+  count as new work.
 
 ### What waits for you
 
@@ -513,7 +603,8 @@ decided. `max_size` (S, M, L) is the largest proposal autopilot finishes alone.
   parameters (`REGENT_AUTOPILOT_MAX_SIZE`): a larger proposal is not self-approved in `mr` and the issue is parked.
 - `propose` runs with `--type bugfix` or `--type refactor` for those types (`--type` of `/regent:propose`).
 
-`autopilot.sh status --tracker` lists each runnable issue with its type, effective autonomy and size ceiling. A careful start
+`autopilot.sh status --tracker` lists each runnable issue with its type, effective autonomy and size ceiling, and the issues
+held back by `regent-skip`. A careful start
 — only bugs, only small ones, to the MR:
 
 ```ini
@@ -1222,7 +1313,7 @@ In the project root: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/autopilot.sh <command>`
 | `estimates` | per command, size and model, the estimate at pick time against the actual spend of live ticks; `SUGGEST …` for a ratio outside 0.7–1.5 over ≥ 5 samples of the routed model, with the `estimate.*` key to set ([calibration](#calibrating-the-estimates)) | 0, 2 on a config error |
 | `limits` | the three layers of the [limits](#limits): the snapshot (age, both windows with the reset time in local time) or `snapshot: none`, the ledger sums of the last 5 h and 7 days against the budgets, `remaining: $<usd> (reason: …)`, then `expire: <off\|fit\|step> — …` ([the expiring window](#the-expiring-window)); runs no probe | 0, 2 on a config error     |
 | `status` | offline, from files only — no tracker call: a `state:` line (the label and detail of the [board](dashboard.md#autopilot)'s strip: `Stopped`, `Waiting for you · N`, `Waiting for the window`, `Limits`, `Shadow`, `Working`), enabled, autonomy, mode, the phase now (`window`, `outside`, `off`), the current or next window, the kill switch, the lock holder; `limits:` (the snapshot and the ledger, no probe); `waiting for you (N) — as of <time>:` with a row per issue `<key> <kind> <step> since <date> — <reason>` and under it `→ <what to do> <url>`, then `blocked (n):` and `in review (n):` ([what waits for you](#what-waits-for-you): `human.tsv` of the last live tick, `archive.parked`); without `human.tsv`: `waiting for you: unknown — no tick has read the tracker yet`; the last line points to `status --tracker` | 0, 2 on a config error     |
-| `status --tracker` | the lines of the old `status` — enabled, autonomy, mode, the phase, the window, the kill switch, the lock holder — then (the tracker's `list`) each runnable issue `issue <key>: type=<t> autonomy=<spec\|mr> max_size=<S\|M\|L> [(in flight)] — <title>` ([per issue](#per-issue)) and `runnable issues: <n> (…)`; a failed `list` is one line, not an error | 0, 2 on a config error     |
+| `status --tracker` | the lines of the old `status` — enabled, autonomy, mode, the phase, the window, the kill switch, the lock holder — then (the tracker's `list`) each runnable issue `issue <key>: type=<t> autonomy=<spec\|mr> max_size=<S\|M\|L> [(in flight)] — <title>` ([per issue](#per-issue)), the `SKIP <key> regent-skip (…)` line of each issue [a person took out](#taking-one-issue-out), and `runnable issues: <n> (…)`; a failed `list` is one line, not an error | 0, 2 on a config error     |
 | `status --all` | the projects file, the global lock, the kill switch, the budgets in force; each project's `status --tracker` and candidate; the order of the candidates now — two tracker `list` calls per project (one for `status --tracker`, one for `select --print`), no cache: it runs on demand, and that is cheap next to any rate limit | 0, 2 an invalid projects file |
 | `step <key> <change> [--approved] [--type <t>] [--autonomy <spec\|mr>] [--tasks <n>] [--size <S\|M\|L>] [--issue <file>] [--dry-run]` | one [cycle step](#steps) of issue `<key>` in its worktree, by hand — no window check, no tracker call, no push; `--type`: propose's `--type` (bugfix, refactor) and the size ceiling `max_size.<type>`; `--autonomy` only lowers `autonomy`; `--size`: the size of the [model route](#model-routing) (default the `Size:` of tasks.md, else M); `OUTCOME <outcome> <step> <report-file>`; `--dry-run` prints the worktree, the next step, the session budget (`budget: $x (per_step …, remaining …, task left …)`), the route (`route: model … · effort …`) and the command line and runs nothing | 0 advanced, `approve`, `spec-review`, `deliver` · 3 `needs-human`, `failed`, `retry` · 12 limits · 11 kill switch (also `stopped`) or locked · 2 usage, config, worktree |
 | `triage <key> [--post]` | the read-only [triage](#triage) of one issue on demand — also with `triage = off` and an issue that already has a `size:*` label; prints the session's lines, the result JSON, `OUTCOME <advanced\|needs-human\|failed\|limit\|stopped> triage <report>` and `TRIAGE <key> <outcome> spent=<usd>` (also in `ticks.log`); nothing on the tracker unless `--post` (labels and comment exactly as a tick) | 0 ready · 3 not ready or failed · 12 limits · 11 kill switch or locked · 2 usage, config, shadow mode, a key outside the queue |
@@ -1847,7 +1938,8 @@ After the gate and the limits, one tick does at most one step of one issue (`scr
 
 **Queue.** The tracker's `list` (the one the [comment commands](#controlling-autopilot-from-the-tracker) read, when
 no command changed a label). An issue is runnable when its author is in `allowed_authors` (case-insensitive; on
-Trello an empty list admits everyone, on GitHub, GitLab and Jira nobody) and it has none of `regent-needs-human`,
+Trello an empty list admits everyone, on GitHub, GitLab and Jira nobody) and it has none of `regent-skip` (read before
+every other label: `SKIP <key> regent-skip`), `regent-needs-human`,
 `regent-review`, `regent-failed`, `regent-spec-review` without `regent-approved`, and its type is in `allowed_types`
 ([per issue](#per-issue); else `SKIP <key> type-not-allowed`, no tracker write). A foreign author's issue gets no
 comment and no label — it is only counted (`foreign=` in the `TICK` line). An issue with `regent-working` but no
@@ -2234,7 +2326,7 @@ and the project, after the `PICK` line of the step it chose:
 | `TICK 11 phase=off` | outside the window with `schedule.outside = off` (or the lock held there) | expected during the day |
 | `TICK 11 phase=window` | another tick holds the lock | a long session is running — expected; a lock older than 6 h is removed by itself |
 | `TICK 11 … outcome=stopped` | the kill switch stopped the running session | no attempt counted; the step runs again after the resume |
-| `TICK 10 … foreign=<n>` | nothing runnable | no issue with the opt-in label, or all are waiting for a person (`SKIP` lines in `schedule.log`); `foreign` > 0 → authors not in `allowed_authors` |
+| `TICK 10 … foreign=<n>` | nothing runnable | no issue with the opt-in label, or all are waiting for a person or carry `regent-skip` (`SKIP` lines in `schedule.log`); `foreign` > 0 → authors not in `allowed_authors` |
 | `TICK 12` | limits | `autopilot.sh limits` shows the reason and until when; with money left, no candidate's estimate × 1.3 (× 1.0 in the [expiring window](#the-expiring-window)) fits it (the `PICK`/`SKIP` lines in `schedule.log`) |
 | `TICK 3 … outcome=needs-human` | parked | the issue's comment holds the questions or the error |
 | `TICK 3 … outcome=retry` | the step did not advance; it runs again until `attempts.max` | the session's log (below) |

@@ -44,7 +44,7 @@ chmod +x "$T/bin/claude"
 # workflow::review); GitHub: POST /graphql (the Projects query) → $FAKE_GH_PROJECT (default project PVT_1 with the
 # single-select field Status: Todo, In Progress, Done);
 # the doctor's calls: /user → $FAKE_LOGIN (default regent-bot), the base branch's rules → $FAKE_RULES
-# (default a pull_request rule), /branches/<b> → protected $FAKE_PROTECTED (default false); FAKE_STATUS=403 for the
+# (default a pull_request rule), /branches/<b> → protected $FAKE_PROTECTED (default false), GitLab's can_push $FAKE_CAN_PUSH (default true); FAKE_STATUS=403 for the
 # rules and the branch → unknown; the issues list → $FAKE_ISSUES (default []), FAKE_LIST_STATUS=403 → refused
 cat > "$T/bin/curl" <<'EOF'
 #!/bin/bash
@@ -67,9 +67,9 @@ case "$url" in
   */graphql) r=${FAKE_GH_PROJECT:-}
     [ -n "$r" ] || r='{"data":{"owner":{"projectV2":{"id":"PVT_1","field":{"id":"F1","name":"Status","options":[{"id":"o1","name":"Todo"},{"id":"o2","name":"In Progress"},{"id":"o3","name":"Done"}]}}}}}'
     printf '%s' "$r" > "$out" ;;
-  */user) printf '{"login":"%s"}' "${FAKE_LOGIN:-regent-bot}" > "$out" ;;
+  */user) printf '{"login":"%s","username":"%s"}' "${FAKE_LOGIN:-regent-bot}" "${FAKE_LOGIN:-regent-bot}" > "$out" ;;
   */rules/branches/*) st=${FAKE_STATUS:-200}; r=${FAKE_RULES:-}; [ -n "$r" ] || r='[{"type":"pull_request"}]'; printf "%s" "$r" > "$out" ;;
-  */branches/*) st=${FAKE_STATUS:-200}; printf '{"protected":%s}' "${FAKE_PROTECTED:-false}" > "$out" ;;
+  */branches/*) st=${FAKE_STATUS:-200}; printf '{"protected":%s,"can_push":%s}' "${FAKE_PROTECTED:-false}" "${FAKE_CAN_PUSH:-true}" > "$out" ;;
   */issues\?*) st=${FAKE_LIST_STATUS:-200}; if [ "$st" = 200 ]; then printf '%s' "${FAKE_ISSUES:-[]}" > "$out"; else echo '{"message":"Resource not accessible by personal access token"}' > "$out"; fi ;;
   *) echo '[]' > "$out" ;;
 esac
@@ -844,6 +844,29 @@ conf "tracker = gitlab" "tracker.project = g/n" "allowed_authors = alice"
 run "$(at 0 23 0)" doctor; expect_code 1
 expect_has "ERROR tracker.host is empty"
 expect_not "status."
+name="doctor: the quick start's own config and secrets (docs/autopilot.md, README.md) → no ERROR"
+# ini_block <file> <heading> <first key>: the ```ini block under the heading that has the key, without its indent
+ini_block() {
+  awk -v h="$2" -v k="$3" '$0 == h { on = 1; next } on && /^## / { exit }
+    on && /^ *```ini$/ { b = 1; t = ""; next }
+    b && /^ *```$/ { b = 0; if (index("\n" t, "\n" k)) { printf "%s", t; exit }; next }
+    b { sub(/^ +/, ""); t = t $0 "\n" }' "$1"
+}
+DOCS="$HERE/../.."
+cp "$ENVF" "$T/env.keep"
+ini_block "$DOCS/docs/autopilot.md" "## Quick start (GitLab)" REGENT_TRACKER_TOKEN | sed "s/<the bot's token>/tok-quick/" > "$ENVF"; chmod 600 "$ENVF"
+expect_eq "$(grep -c '=tok-quick$' "$ENVF" | tr -d ' ')" 2
+export FAKE_CAN_PUSH=false
+for f in "docs/autopilot.md|## Quick start (GitLab)" "README.md|## Autopilot (optional)"; do
+  ini_block "$DOCS/${f%%|*}" "${f#*|}" tracker.host > "$P/ai/autopilot.conf"
+  grep -q '^tracker.host = gitlab.example.com' "$P/ai/autopilot.conf" && ok || bad "no config block in ${f%%|*}"
+  printf 'git.push_url = https://gitlab.example.com/group/app.git\n' >> "$P/ai/autopilot.conf"
+  run "$(at 0 23 0)" doctor; expect_code 0
+  expect_not "ERROR"
+  expect_has "OK tracker gitlab project group/app"
+  expect_has "OK pushes authenticate with REGENT_GIT_TOKEN on gitlab.example.com only"
+done
+unset FAKE_CAN_PUSH; cp "$T/env.keep" "$ENVF"; chmod 600 "$ENVF"
 name="doctor: gitlab status — a state's label (default candidates, a scoped one), off, none (WARN); status.todo not a label (WARN)"
 conf "tracker = gitlab" "tracker.host = git.example.com" "tracker.project = g/n" "allowed_authors = alice" \
   "status.review = Workflow::Review" "status.parked = off" "status.todo = Backlog"
