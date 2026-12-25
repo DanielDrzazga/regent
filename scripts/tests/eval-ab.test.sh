@@ -2,7 +2,7 @@
 # Tests of scripts/eval-ab.sh — the model options of the A/B (--base-model / --candidate-model): which case.yaml
 # files of which side get `model:`, the base cache key and the ab.tsv row. A temp repo with a three-case eval set
 # and the real eval-ab.sh / eval-score.sh; a fake `claude` first on PATH (by absolute path) records the models the
-# cases of each side carry and writes a result JSON. No model, no real eval.
+# cases of each side carry and writes a result JSON. Also the stop at a usage limit (exit 4). No model, no real eval.
 # Usage: bash scripts/tests/eval-ab.test.sh      (exit 0 = all green)
 
 set -u
@@ -41,6 +41,12 @@ for f in \$(cd "\$plugin/evals" && find . -name case.yaml | LC_ALL=C sort); do
   echo "\$side \$c \$(grep -E '^  model:' "\$plugin/evals/\$f" | sed 's/^ *//')" >> "$T/models.log"
 done
 echo "\$side" >> "$T/runs.log"
+if [ "\$side" = "\${FAKE_LIMIT:-}" ]; then
+  jq -n --arg e "\$FAKE_LIMIT_TEXT" '{cases: [{name: "x-one", arms: {with: [
+    {score: 1, costUsd: 1.0, durationSeconds: 100, graders: [{name: "g", passed: true}]},
+    {score: 0, costUsd: 0.2, durationSeconds: 9, error: \$e, graders: []}]}}]}' > "\$json"
+  exit 0
+fi
 jq -n '{cases: [{name: "x-one", arms: {with: [
   {score: 1, costUsd: 1.0, durationSeconds: 100, graders: [{name: "g", passed: true}]},
   {score: 1, costUsd: 1.1, durationSeconds: 110, graders: [{name: "g", passed: true}]}]}}]}' > "\$json"
@@ -165,6 +171,29 @@ expect_eq "$(model_of cand verify/c-out)" "model: sonnet"
 expect_has "base master: quality=1"
 row=$(tail -n 1 "$R/evals/results/ab.tsv")
 expect_eq "$(printf '%s\n' "$row" | cut -f3-4)" "$(printf 'master\tmaster')"
+
+name="a usage limit in a run's error stops the A/B: exit 4, no candidate run, no cached baseline"
+for text in "exit 1: You've hit your 5-hour limit · resets 5:20pm (Europe/Warsaw) · out of usage credits" \
+  "exit 1: You've hit your weekly limit · resets Mon" "Claude AI usage limit reached"; do
+  rm -f "$R/evals/results/base-cache.tsv"
+  FAKE_LIMIT=base FAKE_LIMIT_TEXT=$text ab
+  expect_code 4
+  expect_has "usage limit reached during the base run"
+  expect_eq "$(cat "$T/runs.log")" base
+  [ ! -s "$R/evals/results/base-cache.tsv" ] && ok || bad "a baseline cut by a limit was cached"
+done
+name="… on the candidate side: exit 4, no ab.tsv row, the baseline stays cached for the rerun"
+rm -f "$R/evals/results/ab.tsv"
+FAKE_LIMIT=cand FAKE_LIMIT_TEXT="You've hit your 5-hour limit · resets 5:20pm" ab
+expect_code 4
+expect_has "the baseline is cached"
+[ ! -e "$R/evals/results/ab.tsv" ] && ok || bad "a decision was recorded from a run cut by a limit"
+ab
+expect_code 1
+expect_eq "$(cat "$T/runs.log")" cand
+name="… another error is not a limit: exit 3"
+FAKE_LIMIT=base FAKE_LIMIT_TEXT="exit 1: timed out after 2700 s" ab --fresh-base
+expect_code 3
 
 name="usage: a model with a space or a quote → exit 2; a tag without a case → exit 2"
 ab --candidate-model "son net"
