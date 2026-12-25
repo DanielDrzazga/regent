@@ -194,6 +194,12 @@ printf '%s\n' "$r" | grep -qF -- '- attempts: 1 of 2' && ok || bad "status: atte
 printf '%s\n' "$r" | grep -qF -- '- branch: `regent/1-add-ping`' && ok || bad "status: branch: $r"
 printf '%s\n' "$r" | grep -qF -- '- waits for: the next tick' && ok || bad "status: waits for: $r"
 expect_eq "$(labels_of 1)" "regent,regent-working"
+name="status: an issue with regent-skip waits for a person to remove the label"
+fresh "$OUTSIDE"
+issue 1 alice regent,regent-skip "Add ping"
+person_comment 1 alice "/regent status"
+tick
+last_comment 1 | grep -qF -- '- waits for: a person: remove regent-skip' && ok || bad "status with regent-skip: $(last_comment 1)"
 
 name="retry: regent-failed and regent-needs-human removed, the attempts reset, a reply"
 fresh "$OUTSIDE"

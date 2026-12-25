@@ -11,7 +11,8 @@
 #                                $TICK_TMP/list) → $TICK_TMP/queue, runnable issues only, sorted: in flight on this host first (a worktree exists), then by
 #                                priority (_priority), then oldest first. A foreign author is skipped silently (counted in
 #                                FOREIGN); other skips print `SKIP <key> <reason>` — a type outside allowed_types
-#                                `SKIP <key> type-not-allowed (…)`, no tracker write. An issue in regent-review is a
+#                                `SKIP <key> type-not-allowed (…)`, no tracker write; regent-skip before every other
+#                                label (also in flight or in review). An issue in regent-review is a
 #                                rework candidate, ranked with the work in flight, when _rework_due says so (rework =
 #                                label: regent-rework; auto: also a failed pipeline or a new review comment of an
 #                                allowed author; never on a tracker without MRs — Trello, Jira: tracker_mrs).
@@ -114,7 +115,7 @@ AP_HOST=${REGENT_AUTOPILOT_HOST:-$(hostname 2>/dev/null || echo host)}
 EPOCH_ISO=1970-01-01T00:00:00Z
 L_WORKING=regent-working; L_NEEDS=regent-needs-human; L_SPEC=regent-spec-review; L_APPROVED=regent-approved
 L_REVIEW=regent-review; L_FAILED=regent-failed; L_A_SPEC=regent-spec; L_STOP=regent-stop; L_REWORK=regent-rework
-L_EPIC=regent-epic
+L_EPIC=regent-epic; L_SKIP=regent-skip
 
 # trk <verb> …: the adapter; a verb that writes passes ap_write first (shadow mode refuses it)
 trk() {
@@ -354,6 +355,8 @@ select_queue() {
     # a child of a split (queue.sh split_create) is written by the bot account: admitted by its key on this host, or
     # on any host by its marker line and its epic parent (split_child)
     if ! _author_ok "$author" && ! split_child "$key" "$author"; then FOREIGN=$((FOREIGN + 1)); continue; fi
+    # a person keeps it out, whatever else its labels say: a new issue does not start, one in progress takes no next step
+    if _has "$labels" "$L_SKIP"; then echo "SKIP $key $L_SKIP (kept out of the queue by a person)"; continue; fi
     if _has "$labels" "$L_EPIC"; then echo "SKIP $key $L_EPIC (split into child issues)"; continue; fi
     if _has "$labels" "$L_REVIEW"; then
       # a rework round of its MR (rework = label | auto) ranks with the work in flight

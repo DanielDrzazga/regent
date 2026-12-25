@@ -5,6 +5,21 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.12.0] - 2026-12-25
+
+### Added
+
+- **`regent-skip`** — a label that keeps one issue out of the autopilot queue on every tracker, whatever its other labels
+  say. A new issue does not start; one in progress takes no next step and keeps its worktree, branch and labels. Removing
+  the label puts it back at the next tick. A tick, `status --tracker` and `/regent status` name the held issue
+  ([docs/autopilot.md](docs/autopilot.md#taking-one-issue-out), [#41](https://github.com/DanielDrzazga/regent/issues/41)).
+- A one-page [quick start](docs/autopilot.md#quick-start-gitlab) for autopilot on GitLab, with the differences for GitHub, and
+  an Autopilot section in the README ([#43](https://github.com/DanielDrzazga/regent/issues/43)).
+
+### Fixed
+
+- `smoke-check.test.sh` takes a free port instead of a computed one, which another program could already hold.
+
 ## [2.11.3] - 2026-12-25
 
 ### Fixed

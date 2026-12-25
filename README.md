@@ -24,6 +24,7 @@ documentation (`ai/docs/`) is the single source of truth for the AI.
 - [Which command when](#which-command-when)
 - [Workflow](#workflow)
 - [Commands](#commands)
+- [Autopilot (optional)](#autopilot-optional)
 - [Agents and models](#agents-and-models)
 - [Templates](#templates)
 - [Observability (optional)](#observability-optional)
@@ -189,6 +190,24 @@ Start here: `/regent:status` — it shows where the project is and which command
 | `/regent:wiki` | Business wiki in Obsidian (`ai/wiki/`) — outside the SDD cycle |
 
 Definition of each skill: `skills/<name>/SKILL.md`.
+
+## Autopilot (optional)
+
+Autopilot runs the cycle without you in the session: it takes issues you labeled on GitLab, GitHub, Trello or Jira, works on
+them in a time window and within a usage budget, and hands back a merge request. It never merges and never pushes to the
+base branch. A minimal `ai/autopilot.conf`:
+
+```ini
+tracker = gitlab
+tracker.host = gitlab.example.com
+tracker.project = group/app
+allowed_authors = alice
+enabled = true
+mode = shadow          # only logs what it would do; live = works
+```
+
+It also needs a bot token, a protected base branch and a schedule: **[quick start for GitLab](docs/autopilot.md#quick-start-gitlab)**
+(one page, [GitHub](docs/autopilot.md#the-same-on-github) included). Everything else: [docs/autopilot.md](docs/autopilot.md).
 
 ## Agents and models
 

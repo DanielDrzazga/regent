@@ -60,7 +60,9 @@ if command -v make >/dev/null 2>&1 && command -v curl >/dev/null 2>&1 && command
   # the commented block, uncommented as /regent:init does it
   awk '/^# === Smoke check/ { on = 1; next } on && /^# ===/ { exit } on' "$ROOT/templates/Makefile.node.template" \
     | sed -n '/^# \.PHONY: smoke/,$p' | sed 's/^# //' > Makefile
-  port=$((20000 + $$ % 20000)); export SMOKE_PORT=$port
+  # a port the system says is free: a fixed or a PID-made one may belong to another program on the machine
+  port=$(node -e 'const s = require("net").createServer().listen(0, () => { console.log(s.address().port); s.close(); })')
+  export SMOKE_PORT=$port
   cat > dist/server.js <<'JS'
 const http = require("http"), fs = require("fs");
 fs.writeFileSync("pid", String(process.pid));
