@@ -70,7 +70,7 @@ LIMIT_RE='usage limit|rate[ _-]?limit|limit reached|hit your [a-z0-9 -]*limit|li
 
 # The eval version: the cases, fixtures and the scoring script this checkout runs on both sides.
 evals_ver=$( { find "$repo/evals" ${private:+"$private"} -type f -not -path "$results/*" -print0 | LC_ALL=C sort -z \
-  | xargs -0 cat; cat "$repo/scripts/eval-score.sh"; } | shasum | cut -c1-12)
+  | xargs -0 cat; cat "$repo/scripts/eval-score.sh"; } | git hash-object --stdin | cut -c1-12)
 cache="$results/base-cache.tsv"
 key="$base_sha:$tag:r$runs:$evals_ver:${nobash:-bash}:${files:--}${bmodel:+:model=$bmodel}"
 

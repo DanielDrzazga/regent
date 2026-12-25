@@ -70,7 +70,7 @@ are described by `/regent:init` in `ai/docs/`, and the commands/agents use them.
 | `jq` | the status line (`statusline.sh`), `session-tokens.sh`, evals | optional |
 | `curl` | the daily price-list refresh (`pricing-fetch.sh`; without it the shipped list is used) | optional |
 | `open` / `xdg-open` / `wslview` | opening the dashboard in a browser | optional |
-| `python3`, `shasum`, `node` | maintainers only: `make bump` / `make release`, evals, the dashboard tests | optional |
+| `python3`, `node` | maintainers only: `make bump` / `make release`, evals, the dashboard tests | optional |
 
 **Windows:** supported through WSL or Git Bash, with `bash` on `PATH` — every hook runs `bash …`. Native
 PowerShell without bash is not supported.

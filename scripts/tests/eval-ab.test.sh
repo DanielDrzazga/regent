@@ -160,6 +160,20 @@ ab
 expect_code 1
 expect_eq "$(tail -n 1 "$R/evals/results/base-cache.tsv" | cut -f1 | grep -c 'model=')" 0
 
+name="the cache key holds the eval version without shasum on PATH, and a changed case makes a new baseline"
+printf '#!/bin/bash\necho "shasum: command not found" >&2; exit 127\n' > "$T/bin/shasum"; chmod +x "$T/bin/shasum"
+rm -f "$R/evals/results/base-cache.tsv"
+ab
+key=$(cut -f1 "$R/evals/results/base-cache.tsv")
+printf '%s\n' "$key" | grep -Eq '^[0-9a-f]{40}:route-s:r2:[0-9a-f]{12}:bash:-$' && ok || bad "no eval version in the cache key: $key"
+ab
+expect_eq "$(cat "$T/runs.log")" cand
+printf '# changed\n' >> "$R/evals/apply/b-in/case.yaml"
+ab
+expect_eq "$(paste -sd, - < "$T/runs.log")" base,cand
+printf '%s\n' "$ORIG_B" > "$R/evals/apply/b-in/case.yaml"
+rm -f "$T/bin/shasum"
+
 name="a run without the options changes no case.yaml"
 ab --fresh-base
 expect_code 1
