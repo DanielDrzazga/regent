@@ -5,6 +5,14 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.11.3] - 2026-12-25
+
+### Fixed
+
+- `eval-ab.sh` no longer needs `shasum`. Without it the key of the cached baseline had no eval version, so a baseline from
+  before a change of the cases could be reused. The version now comes from `git hash-object`; baselines cached so far run
+  once more.
+
 ## [2.11.2] - 2026-12-25
 
 ### Fixed
