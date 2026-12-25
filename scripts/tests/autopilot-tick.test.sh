@@ -741,6 +741,59 @@ expect_eq "$(writes)" 0
 expect_eq "$(calls)" 0
 expect_eq "$(labels_of 1)" regent
 
+# ================================================================== regent-skip: a person keeps an issue out of the queue
+# skip_queue <tracker>: select_queue on rows as each adapter's `list` prints them (SELECT_LIST: no tracker call); the
+# queue's keys last
+skip_queue() {
+  fn 'CFG_TRACKER='"$1"'; CFG_REWORK=auto; CFG_SYNC_BASE=merge; TICK_TMP=$(mktemp -d "$PWD/../q.XXXXXX"); SELECT_LIST=$(printf "%s\n" \
+      "K-1|alice|regent,regent-skip|2026-11-10T10:00:00Z|Not now|2026-11-10T10:00:00Z|" \
+      "K-2|alice|regent|2026-11-11T10:00:00Z|Go on|2026-11-11T10:00:00Z|" \
+      "K-3|alice|regent,regent-review,regent-rework,regent-skip|2026-11-12T10:00:00Z|In review|2026-11-12T10:00:00Z|" \
+      "K-4|alice|regent,regent-spec-review,regent-approved,regent-skip|2026-11-12T10:00:00Z|Approved|2026-11-12T10:00:00Z|" \
+      "K-5|mallory|regent,regent-skip|2026-11-12T10:00:00Z|Foreign|2026-11-12T10:00:00Z|" | tr "|" "\t")
+    select_queue; echo "queue: $(cut -f4 "$QUEUE" | tr "\n" " ")foreign=$FOREIGN"'
+}
+fresh github
+for t in github gitlab trello jira; do
+  name="regent-skip on $t: skipped whatever else its labels say (rework, an approved Draft); the others run; a foreign author stays silent"
+  skip_queue "$t"
+  for k in K-1 K-3 K-4; do expect_has "SKIP $k regent-skip (kept out of the queue by a person)"; done
+  expect_not "SKIP K-5"
+  expect_has "queue: K-2 foreign=1"
+done
+
+name="regent-skip on a new issue: SKIP, no tracker write, no session; status --tracker counts it; removed → picked at the next tick"
+fresh github
+issue 1 alice regent,regent-skip 2026-11-10T10:00:00Z "Add ping"
+tick
+expect_code 10
+expect_has "SKIP 1 regent-skip (kept out of the queue by a person)"
+expect_eq "$(writes)" 0
+expect_eq "$(calls)" 0
+out=$(cd "$P" && env PATH="$T/bin:$PATH" REGENT_AUTOPILOT_HOME="$H" REGENT_LIMITS_FILE="$S/limits.json" \
+  REGENT_AUTOPILOT_ENV="$T/none.env" REGENT_AUTOPILOT_NOW="$NOW" REGENT_TRACKER_TOKEN=tok-SECRET FAKE_STATE="$STATE" \
+  FAKE_LOG="$LOG" "$BASH" "$AP" status --tracker 2>&1)
+expect_has "SKIP 1 regent-skip (kept out of the queue by a person)"
+expect_has "runnable issues: 0 (1 skipped, 0 of a foreign author)"
+person_label 1 -regent-skip
+tick
+expect_code 0
+expect_has "PICK 1 propose"
+name="regent-skip on an issue in progress: no next step, its worktree, branch and labels stay; removed → it goes on where it was"
+person_label 1 +regent-skip
+before=$(git -C "$WTROOT/1-add-ping" rev-parse HEAD); n=$(calls); w=$(writes)
+tick
+expect_code 10
+expect_has "SKIP 1 regent-skip (kept out of the queue by a person)"
+expect_eq "$(calls)" "$n"
+expect_eq "$(writes)" "$w"
+expect_eq "$(git -C "$WTROOT/1-add-ping" rev-parse HEAD)" "$before"
+expect_eq "$(labels_of 1)" "regent,regent-skip,regent-working"
+person_label 1 -regent-skip
+tick
+expect_has "PICK 1 "
+expect_not "PICK 1 propose"
+
 name="type from GitHub's issue type: an issue typed Bug without the bug label is picked as a bugfix"
 fresh github "allowed_types = bugfix"
 issue 1 alice regent 2026-11-10T10:00:00Z "Add ping" Feature
@@ -1576,6 +1629,16 @@ sed -i.bak "s/^schedule.window = .*/schedule.window = 03:00-04:00/" "$P/ai/autop
 tick
 expect_code 11
 expect_eq "$(hhead | cut -f5)" "0"
+
+name="human.tsv: outside the window an issue with regent-skip is no new work — idle stays"
+fresh github
+issue 1 alice regent,regent-needs-human 2026-11-10T10:00:00Z "Parked"
+tick
+issue 2 alice regent,regent-skip 2026-11-11T10:00:00Z "Kept out"
+sed -i.bak "s/^schedule.window = .*/schedule.window = 03:00-04:00/" "$P/ai/autopilot.conf"; rm -f "$P/ai/autopilot.conf.bak"
+tick
+expect_code 11
+expect_eq "$(hhead | cut -f5)" "1"
 
 name="human.tsv: not written in shadow mode"
 fresh github "mode = shadow"

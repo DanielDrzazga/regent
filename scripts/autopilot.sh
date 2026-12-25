@@ -747,6 +747,8 @@ _status_issues() {
     printf 'issue %s: type=%s autonomy=%s max_size=%s%s — %s\n' "$key" "$ty" "$(issue_autonomy "$labels")" \
       "$(issue_max_size "$ty")" "$([ "$cls" = 0 ] && echo ' (in flight)')" "$title"
   done < "$QUEUE"
+  # what a person took out with regent-skip, so a forgotten label is seen
+  grep "^SKIP [^ ]* $L_SKIP " "$TICK_TMP/skips"
   echo "runnable issues: $n ($(grep -c '^SKIP ' "$TICK_TMP/skips" | tr -d ' ') skipped, $FOREIGN of a foreign author)"
   rm -rf "$TICK_TMP"
 }

@@ -32,7 +32,7 @@ status.todo =                   # where autopilot creates tasks — trello: the 
 status.working = Doing,In Progress  # when a task gets regent-working
 status.review = Review,In Review,Code Review  # … regent-spec-review or regent-review
 status.parked = Blocked,On Hold # … regent-needs-human or regent-failed
-label = regent                  # the opt-in label a person sets on an issue
+label = regent                  # the opt-in label a person sets on an issue (regent-skip beside it: not now)
 allowed_authors =               # logins, comma-separated (e.g. alice,bob; jira: accountIds on cloud, user names on dc);
                                 # empty → doctor refuses on github/gitlab/jira
 priority = priority:high,priority:medium,priority:low   # candidates, highest first: a label or a native value

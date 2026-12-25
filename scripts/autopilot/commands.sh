@@ -91,7 +91,8 @@ _cmd_needs() {
 # _cmd_status <key> <labels>: the reply text of /regent status
 _cmd_status() {
   local key=$1 labels=$2 change approved=0 att=0 waits other
-  if _has "$labels" "$L_EPIC"; then waits="nothing: an epic — its child issues carry the work"
+  if _has "$labels" "$L_SKIP"; then waits="a person: remove $L_SKIP"
+  elif _has "$labels" "$L_EPIC"; then waits="nothing: an epic — its child issues carry the work"
   elif _has "$labels" "$L_NEEDS"; then waits="a person: $(_cmd_needs "$labels")"
   elif _has "$labels" "$L_FAILED"; then waits="a person: remove $L_FAILED (or /regent retry)"
   elif _has "$labels" "$L_REVIEW" && _has "$labels" "$L_REWORK"; then waits="a rework round of the MR's review comments ($L_REWORK)"

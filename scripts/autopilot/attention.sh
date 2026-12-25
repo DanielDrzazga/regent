@@ -337,7 +337,7 @@ attn_outside() {
   fresh=$(awk -F '\t' -v opt="$CFG_LABEL" -v rows="$(attn_rows | cut -f2 | tr '\n' ' ')" '
     BEGIN { n = split(rows, r, " "); for (i = 1; i <= n; i++) known[r[i]] = 1 }
     { m = split($3, l, ","); has = 0; st = 0
-      for (i = 1; i <= m; i++) { if (l[i] == opt) has = 1; if (l[i] ~ /^regent-(needs-human|review|failed|working|spec-review|rework|epic)$/) st = 1 }
+      for (i = 1; i <= m; i++) { if (l[i] == opt) has = 1; if (l[i] ~ /^regent-(needs-human|review|failed|working|spec-review|rework|epic|skip)$/) st = 1 }
       if (has && !st && !($1 in known)) { print $1; exit } }' "$TICK_TMP/list")
   attn_list "$(cat "$TICK_TMP/list")"
   [ -z "$fresh" ] || attn_store - 0 < <(attn_rows)
