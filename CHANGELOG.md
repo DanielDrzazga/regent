@@ -5,6 +5,14 @@ Regent releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 Makefile contract), MINOR: new skill/agent/step, PATCH: fixes and prompt tuning.
 Release procedure: [CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases).
 
+## [2.11.2] - 2026-12-25
+
+### Fixed
+
+- The five-hour limit's own words, "You've hit your 5-hour limit", are recognized as a usage limit. `eval-ab.sh` reported a
+  failed eval, or recorded a `discard` from a candidate run the limit had cut; it now stops with exit 4. An autopilot
+  step with this text and no `rate_limit_event` counted as a failed attempt; it now waits for the reset.
+
 ## [2.11.1] - 2026-12-25
 
 ### Changed

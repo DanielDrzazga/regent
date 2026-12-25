@@ -66,7 +66,7 @@ if [ -n "$private" ]; then
   case "$private/" in "$repo"/*) die "--private-evals must live outside this repo — private cases are never committed" ;; esac
 fi
 stamp=$(date +%Y%m%d-%H%M%S)
-LIMIT_RE='usage limit|rate[ _-]?limit|limit reached|hit your [a-z ]*limit|limit will reset|resets at'
+LIMIT_RE='usage limit|rate[ _-]?limit|limit reached|hit your [a-z0-9 -]*limit|limit will reset|resets at'
 
 # The eval version: the cases, fixtures and the scoring script this checkout runs on both sides.
 evals_ver=$( { find "$repo/evals" ${private:+"$private"} -type f -not -path "$results/*" -print0 | LC_ALL=C sort -z \
